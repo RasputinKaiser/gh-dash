@@ -2,11 +2,13 @@ package search
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmp"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmpcontroller"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/inputbox"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
@@ -51,7 +53,10 @@ func NewModel(ctx *context.ProgramContext, opts SearchOptions) Model {
 	ti.SetValue(opts.InitialValue)
 	ti.CursorStart()
 
-	ctl := cmpcontroller.New(ctx, inputbox.ModelOpts{TextInput: &ti})
+	ctl := cmpcontroller.New(
+		ctx,
+		inputbox.ModelOpts{TextInput: &ti, Source: &cmp.SearchQuerySource{}},
+	)
 
 	m := Model{
 		ctx:          ctx,
@@ -77,21 +82,41 @@ func (m Model) View(ctx *context.ProgramContext) string {
 	return s.Render(m.cmpctl.View())
 }
 
+func (m Model) ViewCompletions() string {
+	return m.cmpctl.ViewCompletions()
+}
+
 func (m *Model) CursorEnd() {
 	m.cmpctl.CursorEnd()
 }
 
+func (m *Model) Repo() (cmpcontroller.RepoRef, bool) {
+	for token := range strings.FieldsSeq(m.Value()) {
+		if strings.HasPrefix(token, "repo:") {
+			repo, found := strings.CutPrefix(token, "repo:")
+			parts := strings.Split(repo, "/")
+			if len(parts) < 2 {
+				return cmpcontroller.RepoRef{}, false
+			}
+			return cmpcontroller.RepoRef{
+				NameWithOwner: repo,
+				Owner:         parts[0],
+				Name:          parts[1],
+			}, found
+		}
+	}
+	return cmpcontroller.RepoRef{}, false
+}
+
 func (m *Model) Focus() tea.Cmd {
+	repo, _ := m.Repo()
 	return m.cmpctl.Enter(cmpcontroller.EnterOptions{
-		Mode:   cmpcontroller.ModeSearch,
-		Prompt: "",
-		Repo: cmpcontroller.RepoRef{
-			NameWithOwner: "",
-			Owner:         "",
-			Name:          "",
-		},
-		SuggestionKind:                   cmpcontroller.SuggestionNone,
-		EnterFetch:                       cmpcontroller.FetchNone,
+		Mode:                             cmpcontroller.ModeSearch,
+		Prompt:                           "",
+		Repo:                             repo,
+		SuggestionKind:                   cmpcontroller.SuggestionSearchQuery,
+		Source:                           &cmp.SearchQuerySource{},
+		EnterFetch:                       cmpcontroller.FetchSilent,
 		ConfirmDiscardOnCancel:           false,
 		HideAutocompleteWhenContextEmpty: true,
 		InitialValue:                     m.cmpctl.Value(),

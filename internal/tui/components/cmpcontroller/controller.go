@@ -3,12 +3,11 @@
 package cmpcontroller
 
 import (
-	"strings"
-
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/log/v2"
 
 	"charm.land/lipgloss/v2"
 
@@ -36,6 +35,7 @@ const (
 	SuggestionNone SuggestionKind = iota
 	SuggestionUsers
 	SuggestionLabels
+	SuggestionSearchQuery
 )
 
 type FetchPolicy int
@@ -102,7 +102,7 @@ type Controller struct {
 
 func New(ctx *context.ProgramContext, opts inputbox.ModelOpts) Controller {
 	inputBox := inputbox.NewModel(ctx, opts)
-	cmp := cmp.NewModel(ctx)
+	cmp := cmp.NewModel(ctx, opts.Source)
 	inputBox.SetAutocomplete(&cmp)
 
 	return Controller{
@@ -191,7 +191,6 @@ func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
 	c.hideOnEmpty = opts.HideAutocompleteWhenContextEmpty
 
 	c.inputBox.SetPrompt(opts.Prompt)
-	c.inputBox.SetAutocompleteSource(opts.Source)
 
 	cmds := []tea.Cmd{textarea.Blink, c.inputBox.Focus()}
 
@@ -199,7 +198,7 @@ func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
 	case SuggestionUsers:
 		if users, ok := data.CachedRepoUsers(opts.Repo.NameWithOwner); ok {
 			c.repoUsers = users
-			c.cmp.SetSuggestions(userSuggestions(users))
+			c.cmp.Source.(*cmp.UserMentionSource).Users = users
 			c.showSuggestionsFromCurrentContext()
 		} else if opts.EnterFetch != FetchNone {
 			cmds = append([]tea.Cmd{c.fetchUsers(opts.EnterFetch == FetchWithLoading)}, cmds...)
@@ -207,10 +206,28 @@ func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
 	case SuggestionLabels:
 		if labels, ok := data.CachedRepoLabels(opts.Repo.NameWithOwner); ok {
 			c.repoLabels = labels
-			c.cmp.SetSuggestions(labelSuggestions(labels))
+			c.cmp.Source.(*cmp.LabelSource).Labels = labels
 			c.showSuggestionsFromCurrentContext()
 		} else if opts.EnterFetch != FetchNone {
 			cmds = append([]tea.Cmd{c.fetchLabels(opts.EnterFetch == FetchWithLoading)}, cmds...)
+		}
+	case SuggestionSearchQuery:
+		if users, ok := data.CachedRepoUsers(opts.Repo.NameWithOwner); ok {
+			c.repoUsers = users
+			c.cmp.Source.(*cmp.SearchQuerySource).Users = users
+		} else if opts.EnterFetch != FetchNone {
+			cmds = append([]tea.Cmd{c.fetchUsers(opts.EnterFetch == FetchWithLoading)}, cmds...)
+		}
+
+		if labels, ok := data.CachedRepoLabels(opts.Repo.NameWithOwner); ok {
+			c.repoLabels = labels
+			c.cmp.Source.(*cmp.SearchQuerySource).Labels = labels
+		} else if opts.EnterFetch != FetchNone {
+			cmds = append([]tea.Cmd{c.fetchLabels(opts.EnterFetch == FetchWithLoading)}, cmds...)
+		}
+
+		if len(c.repoLabels) != 0 && len(c.repoUsers) != 0 {
+			c.showSuggestionsFromCurrentContext()
 		}
 	}
 
@@ -233,10 +250,17 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, false
 
 	case RepoLabelsFetchedMsg:
+		log.Debug("RepoLabelsFetchedMsg", "len", len(msg.Labels))
 		c.repoLabels = msg.Labels
-		c.cmp.SetSuggestions(labelSuggestions(msg.Labels))
+		switch src := c.cmp.Source.(type) {
+		case *cmp.LabelSource:
+			src.Labels = msg.Labels
+		case *cmp.SearchQuerySource:
+			src.Labels = msg.Labels
+		}
+
 		cmds = append(cmds, c.cmp.SetFetchSuccess())
-		if c.mode == ModeLabel {
+		if c.mode == ModeLabel || c.mode == ModeSearch {
 			c.showSuggestionsFromCurrentContext()
 		}
 		return tea.Batch(cmds...), true
@@ -245,10 +269,18 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 		return c.cmp.SetFetchError(msg.Err), true
 
 	case RepoUsersFetchedMsg:
+		log.Debug("RepoUsersFetchedMsg", "len", len(msg.Users))
 		c.repoUsers = msg.Users
-		c.cmp.SetSuggestions(userSuggestions(msg.Users))
+
+		switch src := c.cmp.Source.(type) {
+		case *cmp.UserMentionSource:
+			src.Users = msg.Users
+		case *cmp.SearchQuerySource:
+			src.Users = msg.Users
+		}
 		cmds = append(cmds, c.cmp.SetFetchSuccess())
-		if c.mode == ModeComment || c.mode == ModeApprove || c.mode == ModeAssign {
+		if c.mode == ModeSearch || c.mode == ModeComment || c.mode == ModeApprove ||
+			c.mode == ModeAssign {
 			c.showSuggestionsFromCurrentContext()
 		}
 		return tea.Batch(cmds...), true
@@ -268,6 +300,8 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 			return c.fetchUsers(true), true
 		case SuggestionLabels:
 			return c.fetchLabels(true), true
+		case SuggestionSearchQuery:
+			return tea.Batch(c.fetchUsers(true), c.fetchLabels(true)), true
 		default:
 			return nil, false
 		}
@@ -288,6 +322,8 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 				return c.fetchUsers(true), true
 			case SuggestionLabels:
 				return c.fetchLabels(true), true
+			case SuggestionSearchQuery:
+				return tea.Batch(c.fetchUsers(true), c.fetchLabels(true)), true
 			}
 		}
 
@@ -332,11 +368,16 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 
 		if c.usesAutocomplete() {
 			currentContext := c.inputBox.CurrentAutocompleteContext()
+			log.Debug("refreshing autocomplete", "ctx", currentContext)
 			if currentContext != previousContext {
 				if c.hideOnEmpty && currentContext == (cmp.Context{}) {
 					c.cmp.Hide()
 				} else {
-					c.cmp.Show(currentContext.Content, c.inputBox.AutocompleteItemsToExclude())
+					c.cmp.Show(
+						c.inputBox.Value(),
+						currentContext,
+						c.inputBox.AutocompleteItemsToExclude(),
+					)
 				}
 			}
 		}
@@ -370,6 +411,11 @@ func (c *Controller) clearRelevantCache() {
 		if c.repo.NameWithOwner != "" {
 			data.ClearRepoLabelCache(c.repo.NameWithOwner)
 		}
+	case SuggestionSearchQuery:
+		if c.repo.NameWithOwner != "" {
+			data.ClearRepoLabelCache(c.repo.NameWithOwner)
+			data.ClearRepoUserCache(c.repo.NameWithOwner)
+		}
 	}
 }
 
@@ -388,24 +434,26 @@ func (c *Controller) setDiscardPrompt() {
 func (c *Controller) resetAutocompleteState() {
 	c.cmp.Reset()
 	c.cmp.Hide()
-	c.cmp.SetSuggestions(nil)
 }
 
 func (c Controller) showSuggestionsFromCurrentContext() {
 	if !c.usesAutocomplete() {
 		return
 	}
+
 	currentContext := c.inputBox.CurrentAutocompleteContext()
 	if c.hideOnEmpty && currentContext == (cmp.Context{}) {
 		c.cmp.Hide()
 		return
 	}
-	c.cmp.Show(currentContext.Content, c.inputBox.AutocompleteItemsToExclude())
+	exclude := c.inputBox.AutocompleteItemsToExclude()
+	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext, "exclude", exclude)
+	c.cmp.Show(c.inputBox.Value(), currentContext, exclude)
 }
 
 func (c Controller) usesAutocomplete() bool {
 	switch c.mode {
-	case ModeComment, ModeApprove, ModeAssign, ModeLabel:
+	case ModeComment, ModeApprove, ModeAssign, ModeLabel, ModeSearch:
 		return true
 	default:
 		return false
@@ -450,26 +498,4 @@ func (c Controller) fetchUsers(showLoading bool) tea.Cmd {
 		return tea.Batch(spinnerTickCmd, fetchCmd)
 	}
 	return fetchCmd
-}
-
-func userSuggestions(users []data.User) []cmp.Suggestion {
-	suggestions := make([]cmp.Suggestion, 0, len(users))
-	for _, user := range users {
-		suggestions = append(suggestions, cmp.Suggestion{
-			Value:  user.Login,
-			Detail: strings.TrimSpace(user.Name),
-		})
-	}
-	return suggestions
-}
-
-func labelSuggestions(labels []data.Label) []cmp.Suggestion {
-	suggestions := make([]cmp.Suggestion, 0, len(labels))
-	for _, label := range labels {
-		suggestions = append(suggestions, cmp.Suggestion{
-			Value:  label.Name,
-			Detail: strings.TrimSpace(label.Description),
-		})
-	}
-	return suggestions
 }

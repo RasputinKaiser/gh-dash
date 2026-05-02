@@ -291,7 +291,7 @@ func (m *Model) SetIsCommenting(isCommenting bool) tea.Cmd {
 	cmd := m.editor.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeComment,
 		Prompt:                           constants.CommentPrompt,
-		Source:                           cmp.UserMentionSource{},
+		Source:                           &cmp.UserMentionSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionUsers,
 		EnterFetch:                       cmpcontroller.FetchSilent,
@@ -326,7 +326,7 @@ func (m *Model) SetIsAssigning(isAssigning bool) tea.Cmd {
 		Mode:                             cmpcontroller.ModeAssign,
 		Prompt:                           constants.AssignPrompt,
 		InitialValue:                     initialValue,
-		Source:                           cmp.WhitespaceSource{},
+		Source:                           &cmp.WhitespaceSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionUsers,
 		EnterFetch:                       cmpcontroller.FetchSilent,

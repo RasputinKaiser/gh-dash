@@ -4,11 +4,15 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dlvhdr/gh-dash/v4/internal/data"
 )
 
-type UserMentionSource struct{}
+// UserMentionSource implements the Source interface.
+type UserMentionSource struct {
+	Users []data.User
+}
 
-func (UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Context {
+func (*UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Context {
 	if input == "" {
 		return Context{}
 	}
@@ -58,7 +62,16 @@ func (UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Co
 	}
 }
 
-func (UserMentionSource) InsertSuggestion(
+func (src *UserMentionSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
+	suggestions := make([]Suggestion, len(src.Users))
+	for _, user := range src.Users {
+		suggestions = append(suggestions, Suggestion{Value: user.Login, Detail: user.Name})
+	}
+
+	return suggestions
+}
+
+func (*UserMentionSource) InsertSuggestion(
 	input string,
 	suggestion string,
 	contextStart tea.Position,
@@ -78,7 +91,7 @@ func (UserMentionSource) InsertSuggestion(
 	return newValue, newCursorPos
 }
 
-func (UserMentionSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
+func (*UserMentionSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
 	return nil
 }
 

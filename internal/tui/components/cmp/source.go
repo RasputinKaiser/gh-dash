@@ -9,7 +9,7 @@ type Context struct {
 }
 
 type Source interface {
-	// ExtraContext returns a context with the current word under the cursor, where
+	// ExtractContext returns a context with the current word under the cursor, where
 	// it starts and ends.
 	// This helps with knowing how to autocomplete the current word.
 	ExtractContext(input string, cursorPos tea.Position) Context
@@ -20,4 +20,5 @@ type Source interface {
 		contextEnd tea.Position,
 	) (newInput string, newCursorPos tea.Position)
 	ItemsToExclude(input string, cursorPos tea.Position) []string
+	Suggestions(input string, cursorPos tea.Position) []Suggestion
 }

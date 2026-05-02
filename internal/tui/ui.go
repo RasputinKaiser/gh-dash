@@ -941,6 +941,14 @@ func (m Model) View() tea.View {
 		lipgloss.NewLayer(zone.Scan(s.String())),
 	}
 
+	if currSection != nil {
+		searchCmp := currSection.ViewCompletions()
+		if searchCmp != "" {
+			y := common.HeaderHeight + common.SearchHeight
+			layers = append(layers, lipgloss.NewLayer(searchCmp).X(1).Y(y))
+		}
+	}
+
 	prCmp := m.prView.ViewCompletions()
 	if prCmp != "" {
 		y := m.ctx.ScreenHeight - common.FooterHeight - m.prView.InputBoxLineFromBottom() - common.InputBoxHeight - 4

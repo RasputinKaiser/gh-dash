@@ -14,9 +14,10 @@ type WordInfo struct {
 	IsLast   bool
 }
 
+// WhitespaceSource implements the Source interface.
 type WhitespaceSource struct{}
 
-func (WhitespaceSource) ExtractContext(input string, cursorPos tea.Position) Context {
+func (*WhitespaceSource) ExtractContext(input string, cursorPos tea.Position) Context {
 	info := ExtractWordAtCursor(input, cursorPos)
 	return Context{
 		Start:   info.StartIdx,
@@ -25,7 +26,11 @@ func (WhitespaceSource) ExtractContext(input string, cursorPos tea.Position) Con
 	}
 }
 
-func (WhitespaceSource) InsertSuggestion(
+func (*WhitespaceSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
+	return nil
+}
+
+func (*WhitespaceSource) InsertSuggestion(
 	input string,
 	suggestion string,
 	contextStart tea.Position,
@@ -40,7 +45,7 @@ func (WhitespaceSource) InsertSuggestion(
 	return newValue, newCursorPos
 }
 
-func (WhitespaceSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
+func (*WhitespaceSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
 	if strings.TrimSpace(input) == "" {
 		return nil
 	}

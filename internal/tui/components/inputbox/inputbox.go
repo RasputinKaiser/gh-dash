@@ -71,6 +71,7 @@ func DefaultTextInput(ctx *context.ProgramContext) textinput.Model {
 }
 
 type ModelOpts struct {
+	Source    cmp.Source
 	TextArea  *textarea.Model
 	TextInput *textinput.Model
 }
@@ -98,24 +99,20 @@ func (m *Model) SetAutocomplete(cmp *cmp.Model) {
 	m.cmp = cmp
 }
 
-func (m *Model) SetAutocompleteSource(src cmp.Source) {
-	m.cmpSource = src
-}
-
 func (m Model) CurrentAutocompleteContext() cmp.Context {
-	if m.cmpSource == nil {
+	if m.cmp.Source == nil {
 		return cmp.Context{}
 	}
 
-	return m.cmpSource.ExtractContext(m.Value(), m.GetAbsoluteCursorPosition())
+	return m.cmp.Source.ExtractContext(m.Value(), m.GetAbsoluteCursorPosition())
 }
 
 func (m Model) AutocompleteItemsToExclude() []string {
-	if m.cmpSource == nil {
+	if m.cmp.Source == nil {
 		return nil
 	}
 
-	return m.cmpSource.ItemsToExclude(m.Value(), m.GetAbsoluteCursorPosition())
+	return m.cmp.Source.ItemsToExclude(m.Value(), m.GetAbsoluteCursorPosition())
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -130,7 +127,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 			m.cmp.Unsuppress()
 			currentContext := m.CurrentAutocompleteContext()
-			m.cmp.Show(currentContext.Content, m.AutocompleteItemsToExclude())
+			m.cmp.Show(m.Value(), currentContext, m.AutocompleteItemsToExclude())
 			return m, nil
 		}
 
@@ -146,10 +143,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				return m, nil
 			case m.cmp.Selected() != "" && key.Matches(msg, cmp.SelectKey):
 				selected := m.cmp.Selected()
-				if selected != "" && m.cmpSource != nil {
+				if selected != "" && m.cmp.Source != nil {
 					currentValue := m.Value()
 					currentContext := m.CurrentAutocompleteContext()
-					newValue, newCursorPos := m.cmpSource.InsertSuggestion(
+					newValue, newCursorPos := m.cmp.Source.InsertSuggestion(
 						currentValue,
 						selected,
 						currentContext.Start,
@@ -160,7 +157,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 					// Refresh cmp to exclude the newly-added item
 					if m.AutocompleteItemsToExclude() != nil {
 						newContext := m.CurrentAutocompleteContext()
-						m.cmp.Show(newContext.Content, m.AutocompleteItemsToExclude())
+						m.cmp.Show(m.Value(), newContext, m.AutocompleteItemsToExclude())
 					}
 				}
 				return m, nil

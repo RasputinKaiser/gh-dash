@@ -183,6 +183,7 @@ type Table interface {
 type Search interface {
 	SetIsSearching(val bool) tea.Cmd
 	IsSearchFocused() bool
+	ViewCompletions() string
 	ResetFilters()
 	GetFilters() string
 	ResetPageInfo()
@@ -362,6 +363,10 @@ func (m *BaseModel) SetIsSearching(val bool) tea.Cmd {
 
 func (m *BaseModel) ResetFilters() {
 	m.SearchBar.SetValue(m.GetSearchValue())
+}
+
+func (m *BaseModel) ViewCompletions() string {
+	return m.SearchBar.ViewCompletions()
 }
 
 func (m *BaseModel) ResetPageInfo() {

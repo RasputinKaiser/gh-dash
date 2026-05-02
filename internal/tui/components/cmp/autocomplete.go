@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"charm.land/log/v2"
 
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/constants"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
@@ -89,7 +90,6 @@ func NewFetchSuggestionsRequestedCmd(force bool) tea.Cmd {
 type Model struct {
 	ctx            *context.ProgramContext
 	suggestionHelp help.Model
-	suggestions    []Suggestion
 	filtered       []Suggestion
 	selected       int
 	visible        bool
@@ -101,9 +101,11 @@ type Model struct {
 	// whether the user explicitly hid the suggestions; when true
 	// Show() will not re-open the popup automatically until Unsuppress()
 	hiddenByUser bool
+
+	Source Source
 }
 
-func NewModel(ctx *context.ProgramContext) Model {
+func NewModel(ctx *context.ProgramContext, src Source) Model {
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
 	sp.Style = lipgloss.NewStyle().Foreground(ctx.Theme.SecondaryText)
@@ -119,28 +121,31 @@ func NewModel(ctx *context.ProgramContext) Model {
 		width:          30,
 		fetchState:     FetchStateIdle,
 		spinner:        sp,
+		Source:         src,
 	}
 }
 
-func (m *Model) SetSuggestions(suggestions []Suggestion) {
-	m.suggestions = suggestions
-}
-
-func (m *Model) Show(currentItem string, excludeItems []string) {
+func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 	excludeMap := make(map[string]bool)
 	for _, item := range excludeItems {
 		excludeMap[strings.ToLower(strings.TrimSpace(item))] = true
 	}
 
+	suggestions := m.Source.Suggestions(input, cmpCtx.Start)
+	log.Debug("autocomplete.Show", "ctx", cmpCtx, "len(suggestions)", len(suggestions))
 	// Filter excluded items first
-	filteredSuggestions := make([]Suggestion, 0, len(m.suggestions))
-	for _, suggestion := range m.suggestions {
+	filteredSuggestions := make(
+		[]Suggestion,
+		0,
+		len(suggestions),
+	)
+
+	for _, suggestion := range suggestions {
 		if !excludeMap[strings.ToLower(strings.TrimSpace(suggestion.Value))] {
 			filteredSuggestions = append(filteredSuggestions, suggestion)
 		}
 	}
-
-	if currentItem == "" || len(filteredSuggestions) == 0 {
+	if cmpCtx.Content == "" || len(filteredSuggestions) == 0 {
 		m.filtered = filteredSuggestions
 		if len(m.filtered) > m.maxVisible {
 			m.filtered = m.filtered[:m.maxVisible]
@@ -153,7 +158,7 @@ func (m *Model) Show(currentItem string, excludeItems []string) {
 
 	// Use fuzzy.FindFrom with suggestionList as Source
 	list := suggestionList{items: filteredSuggestions}
-	matches := fuzzy.FindFrom(currentItem, list)
+	matches := fuzzy.FindFrom(cmpCtx.Content, list)
 
 	// Collect matched items up to maxResults
 	m.filtered = make([]Suggestion, 0, m.maxVisible)
@@ -163,6 +168,15 @@ func (m *Model) Show(currentItem string, excludeItems []string) {
 		}
 		m.filtered = append(m.filtered, filteredSuggestions[match.Index])
 	}
+	log.Debug(
+		"Autocomplete.Show",
+		"currentItem",
+		cmpCtx.Content,
+		"len(suggestions)",
+		len(filteredSuggestions),
+		"len(filtered)",
+		m.filtered,
+	)
 
 	m.selected = 0
 	// respect suppression: don't auto-show if suppressed

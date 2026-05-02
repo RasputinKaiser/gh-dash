@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/dlvhdr/gh-dash/v4/internal/data"
 )
 
 // LabelInfo contains information about a label at a specific cursor position
@@ -17,7 +18,9 @@ type LabelInfo struct {
 	IsLast   bool
 }
 
-type LabelSource struct{}
+type LabelSource struct {
+	Labels []data.Label
+}
 
 func (LabelSource) ExtractContext(input string, cursorPos tea.Position) Context {
 	info := ExtractLabelAtCursor(input, cursorPos)
@@ -26,6 +29,17 @@ func (LabelSource) ExtractContext(input string, cursorPos tea.Position) Context 
 		End:     info.EndIdx,
 		Content: info.Label,
 	}
+}
+
+func (src LabelSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
+	suggestions := make([]Suggestion, 0, len(src.Labels))
+	for _, label := range src.Labels {
+		suggestions = append(suggestions, Suggestion{
+			Value:  label.Name,
+			Detail: strings.TrimSpace(label.Description),
+		})
+	}
+	return suggestions
 }
 
 func (LabelSource) InsertSuggestion(
