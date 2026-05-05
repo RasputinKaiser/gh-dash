@@ -137,19 +137,33 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 	filteredSuggestions := make(
 		[]Suggestion,
 		0,
-		len(suggestions),
 	)
 
 	for _, suggestion := range suggestions {
-		if !excludeMap[strings.ToLower(strings.TrimSpace(suggestion.Value))] {
+		if excluded, ok := excludeMap[strings.ToLower(strings.TrimSpace(suggestion.Value))]; !ok ||
+			!excluded {
 			filteredSuggestions = append(filteredSuggestions, suggestion)
 		}
 	}
 	if cmpCtx.Content == "" || len(filteredSuggestions) == 0 {
+		log.Info(
+			"Autocomplete.Show - no user input or no suggestions",
+			"content",
+			cmpCtx.Content,
+			"len(excludeMap)",
+			len(excludeMap),
+			"len(suggestions)",
+			len(suggestions),
+			"len(filteredSuggestions)",
+			len(filteredSuggestions),
+			"maxVisible",
+			m.maxVisible,
+		)
 		m.filtered = filteredSuggestions
 		if len(m.filtered) > m.maxVisible {
 			m.filtered = m.filtered[:m.maxVisible]
 		}
+		log.Debug("filtered", "m.filtered", m.filtered)
 		m.selected = 0
 		// respect suppression: don't auto-show if suppressed
 		m.UpdateVisible()
@@ -175,7 +189,7 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 		"len(suggestions)",
 		len(filteredSuggestions),
 		"len(filtered)",
-		m.filtered,
+		len(m.filtered),
 	)
 
 	m.selected = 0
@@ -278,10 +292,11 @@ func (m *Model) View() string {
 	selectedBgStyle := lipgloss.NewStyle().Background(m.ctx.Theme.SelectedBackground)
 	maxRowWidth := 0
 	for i := 0; i < numRows; i++ {
-		suggestion := Suggestion{}
-		if i < numVisible {
-			suggestion = m.filtered[i]
+		if i >= numVisible {
+			continue
 		}
+
+		suggestion := m.filtered[i]
 		value := suggestion.Value
 		detail := suggestion.Detail
 

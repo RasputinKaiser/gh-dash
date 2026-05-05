@@ -177,7 +177,7 @@ func TestForceRefreshClearsRelevantCache(t *testing.T) {
 	c.Enter(EnterOptions{
 		Mode:                             ModeLabel,
 		Prompt:                           "label",
-		Source:                           cmp.LabelSource{},
+		Source:                           &cmp.LabelSource{},
 		Repo:                             testRepo(),
 		SuggestionKind:                   SuggestionLabels,
 		EnterFetch:                       FetchNone,

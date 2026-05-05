@@ -10,6 +10,7 @@ import (
 // UserMentionSource implements the Source interface.
 type UserMentionSource struct {
 	Users []data.User
+	Err   error
 }
 
 func (*UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Context {
@@ -113,4 +114,12 @@ func isWordBoundary(r rune) bool {
 		r == '"' ||
 		r == '\'' ||
 		r == '`'
+}
+
+func (src *UserMentionSource) LoadSuggestions(ctx LoaderContext) error {
+	users, err := data.FetchRepoUsers(ctx.RepoOwner, ctx.RepoName)
+	src.Users = users
+	src.Err = err
+
+	return err
 }

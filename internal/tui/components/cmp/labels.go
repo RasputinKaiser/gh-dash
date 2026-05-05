@@ -1,6 +1,7 @@
 package cmp
 
 import (
+	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -22,7 +23,7 @@ type LabelSource struct {
 	Labels []data.Label
 }
 
-func (LabelSource) ExtractContext(input string, cursorPos tea.Position) Context {
+func (*LabelSource) ExtractContext(input string, cursorPos tea.Position) Context {
 	info := ExtractLabelAtCursor(input, cursorPos)
 	return Context{
 		Start:   info.StartIdx,
@@ -31,7 +32,7 @@ func (LabelSource) ExtractContext(input string, cursorPos tea.Position) Context 
 	}
 }
 
-func (src LabelSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
+func (src *LabelSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
 	suggestions := make([]Suggestion, 0, len(src.Labels))
 	for _, label := range src.Labels {
 		suggestions = append(suggestions, Suggestion{
@@ -42,7 +43,7 @@ func (src LabelSource) Suggestions(input string, cursorPos tea.Position) []Sugge
 	return suggestions
 }
 
-func (LabelSource) InsertSuggestion(
+func (*LabelSource) InsertSuggestion(
 	input string,
 	suggestion string,
 	contextStart tea.Position,
@@ -70,7 +71,7 @@ func (LabelSource) InsertSuggestion(
 	return newValue, newCursorPos
 }
 
-func (LabelSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
+func (*LabelSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
 	if strings.TrimSpace(input) == "" {
 		return nil
 	}
@@ -170,4 +171,10 @@ func CurrentLabels(value string) []string {
 		}
 	}
 	return labels
+}
+
+func (src *LabelSource) LoadSuggestions(ctx LoaderContext) error {
+	labels, err := data.FetchRepoLabels(fmt.Sprintf("%s/%s", ctx.RepoOwner, ctx.RepoName))
+	src.Labels = labels
+	return err
 }

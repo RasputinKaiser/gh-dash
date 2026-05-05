@@ -69,21 +69,11 @@ type Submit struct {
 	Value string
 }
 
-type RepoLabelsFetchedMsg struct {
-	Labels []data.Label
-}
-
-type RepoLabelsFetchFailedMsg struct {
+type SourceFetchFailedMsg struct {
 	Err error
 }
 
-type RepoUsersFetchedMsg struct {
-	Users []data.User
-}
-
-type RepoUsersFetchFailedMsg struct {
-	Err error
-}
+type SourceDataFetchedMsg struct{}
 
 type Controller struct {
 	ctx               *context.ProgramContext
@@ -192,43 +182,10 @@ func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
 
 	c.inputBox.SetPrompt(opts.Prompt)
 
-	cmds := []tea.Cmd{textarea.Blink, c.inputBox.Focus()}
-
-	switch opts.SuggestionKind {
-	case SuggestionUsers:
-		if users, ok := data.CachedRepoUsers(opts.Repo.NameWithOwner); ok {
-			c.repoUsers = users
-			c.cmp.Source.(*cmp.UserMentionSource).Users = users
-			c.showSuggestionsFromCurrentContext()
-		} else if opts.EnterFetch != FetchNone {
-			cmds = append([]tea.Cmd{c.fetchUsers(opts.EnterFetch == FetchWithLoading)}, cmds...)
-		}
-	case SuggestionLabels:
-		if labels, ok := data.CachedRepoLabels(opts.Repo.NameWithOwner); ok {
-			c.repoLabels = labels
-			c.cmp.Source.(*cmp.LabelSource).Labels = labels
-			c.showSuggestionsFromCurrentContext()
-		} else if opts.EnterFetch != FetchNone {
-			cmds = append([]tea.Cmd{c.fetchLabels(opts.EnterFetch == FetchWithLoading)}, cmds...)
-		}
-	case SuggestionSearchQuery:
-		if users, ok := data.CachedRepoUsers(opts.Repo.NameWithOwner); ok {
-			c.repoUsers = users
-			c.cmp.Source.(*cmp.SearchQuerySource).Users = users
-		} else if opts.EnterFetch != FetchNone {
-			cmds = append([]tea.Cmd{c.fetchUsers(opts.EnterFetch == FetchWithLoading)}, cmds...)
-		}
-
-		if labels, ok := data.CachedRepoLabels(opts.Repo.NameWithOwner); ok {
-			c.repoLabels = labels
-			c.cmp.Source.(*cmp.SearchQuerySource).Labels = labels
-		} else if opts.EnterFetch != FetchNone {
-			cmds = append([]tea.Cmd{c.fetchLabels(opts.EnterFetch == FetchWithLoading)}, cmds...)
-		}
-
-		if len(c.repoLabels) != 0 && len(c.repoUsers) != 0 {
-			c.showSuggestionsFromCurrentContext()
-		}
+	cmds := []tea.Cmd{
+		textarea.Blink,
+		c.inputBox.Focus(),
+		c.loadSuggestions(opts.EnterFetch == FetchWithLoading),
 	}
 
 	return tea.Sequence(cmds...)
@@ -249,63 +206,6 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 		return nil, false
 
-	case RepoLabelsFetchedMsg:
-		log.Debug("RepoLabelsFetchedMsg", "len", len(msg.Labels))
-		c.repoLabels = msg.Labels
-		switch src := c.cmp.Source.(type) {
-		case *cmp.LabelSource:
-			src.Labels = msg.Labels
-		case *cmp.SearchQuerySource:
-			src.Labels = msg.Labels
-		}
-
-		cmds = append(cmds, c.cmp.SetFetchSuccess())
-		if c.mode == ModeLabel || c.mode == ModeSearch {
-			c.showSuggestionsFromCurrentContext()
-		}
-		return tea.Batch(cmds...), true
-
-	case RepoLabelsFetchFailedMsg:
-		return c.cmp.SetFetchError(msg.Err), true
-
-	case RepoUsersFetchedMsg:
-		log.Debug("RepoUsersFetchedMsg", "len", len(msg.Users))
-		c.repoUsers = msg.Users
-
-		switch src := c.cmp.Source.(type) {
-		case *cmp.UserMentionSource:
-			src.Users = msg.Users
-		case *cmp.SearchQuerySource:
-			src.Users = msg.Users
-		}
-		cmds = append(cmds, c.cmp.SetFetchSuccess())
-		if c.mode == ModeSearch || c.mode == ModeComment || c.mode == ModeApprove ||
-			c.mode == ModeAssign {
-			c.showSuggestionsFromCurrentContext()
-		}
-		return tea.Batch(cmds...), true
-
-	case RepoUsersFetchFailedMsg:
-		return c.cmp.SetFetchError(msg.Err), true
-
-	case cmp.FetchSuggestionsRequestedMsg:
-		if !c.Active() || c.suggestionKind == SuggestionNone {
-			return nil, false
-		}
-		if msg.Force {
-			c.clearRelevantCache()
-		}
-		switch c.suggestionKind {
-		case SuggestionUsers:
-			return c.fetchUsers(true), true
-		case SuggestionLabels:
-			return c.fetchLabels(true), true
-		case SuggestionSearchQuery:
-			return tea.Batch(c.fetchUsers(true), c.fetchLabels(true)), true
-		default:
-			return nil, false
-		}
-
 	case tea.KeyMsg:
 		if !c.Active() {
 			return nil, false
@@ -317,14 +217,7 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 				return nil, true
 			}
 			c.clearRelevantCache()
-			switch c.suggestionKind {
-			case SuggestionUsers:
-				return c.fetchUsers(true), true
-			case SuggestionLabels:
-				return c.fetchLabels(true), true
-			case SuggestionSearchQuery:
-				return tea.Batch(c.fetchUsers(true), c.fetchLabels(true)), true
-			}
+			cmds = append(cmds, c.loadSuggestions(true))
 		}
 
 		switch msg.String() {
@@ -460,38 +353,20 @@ func (c Controller) usesAutocomplete() bool {
 	}
 }
 
-func (c Controller) fetchLabels(showLoading bool) tea.Cmd {
+func (c Controller) loadSuggestions(showLoading bool) tea.Cmd {
 	var spinnerTickCmd tea.Cmd
 	if showLoading {
 		spinnerTickCmd = c.cmp.SetFetchLoading()
 	}
 
 	fetchCmd := func() tea.Msg {
-		labels, err := data.FetchRepoLabels(c.repo.NameWithOwner)
+		err := c.cmp.Source.LoadSuggestions(
+			cmp.LoaderContext{RepoOwner: c.repo.Owner, RepoName: c.repo.Name},
+		)
 		if err != nil {
-			return RepoLabelsFetchFailedMsg{Err: err}
+			return SourceFetchFailedMsg{Err: err}
 		}
-		return RepoLabelsFetchedMsg{Labels: labels}
-	}
-
-	if spinnerTickCmd != nil {
-		return tea.Batch(spinnerTickCmd, fetchCmd)
-	}
-	return fetchCmd
-}
-
-func (c Controller) fetchUsers(showLoading bool) tea.Cmd {
-	var spinnerTickCmd tea.Cmd
-	if showLoading {
-		spinnerTickCmd = c.cmp.SetFetchLoading()
-	}
-
-	fetchCmd := func() tea.Msg {
-		users, err := data.FetchRepoUsers(c.repo.Owner, c.repo.Name)
-		if err != nil {
-			return RepoUsersFetchFailedMsg{Err: err}
-		}
-		return RepoUsersFetchedMsg{Users: users}
+		return SourceDataFetchedMsg{}
 	}
 
 	if spinnerTickCmd != nil {

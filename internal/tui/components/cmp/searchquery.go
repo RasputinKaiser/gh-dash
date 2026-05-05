@@ -1,7 +1,10 @@
 package cmp
 
 import (
+	"errors"
+	"fmt"
 	"strings"
+	"sync"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dlvhdr/gh-dash/v4/internal/data"
@@ -9,8 +12,10 @@ import (
 
 // SearchQuerySource implements the Source interface.
 type SearchQuerySource struct {
-	Labels []data.Label
-	Users  []data.User
+	Labels    []data.Label
+	LabelsErr error
+	Users     []data.User
+	UsersErr  error
 }
 
 func (*SearchQuerySource) ExtractContext(input string, cursorPos tea.Position) Context {
@@ -41,9 +46,11 @@ func (*SearchQuerySource) ExtractContext(input string, cursorPos tea.Position) C
 func (src *SearchQuerySource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
 	wordInfo := ExtractWordAtCursor(input, cursorPos)
 	if strings.HasPrefix(wordInfo.Word, "author:") {
-		suggestions := make([]Suggestion, len(src.Users))
+		suggestions := make([]Suggestion, 0)
 		for _, user := range src.Users {
-			suggestions = append(suggestions, Suggestion{Value: user.Login, Detail: user.Name})
+			if user.Login != "" {
+				suggestions = append(suggestions, Suggestion{Value: user.Login, Detail: user.Name})
+			}
 		}
 
 		return suggestions
@@ -79,5 +86,24 @@ func (*SearchQuerySource) InsertSuggestion(
 }
 
 func (*SearchQuerySource) ItemsToExclude(input string, cursorPos tea.Position) []string {
-	return nil
+	return []string{}
+}
+
+func (src *SearchQuerySource) LoadSuggestions(ctx LoaderContext) error {
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		users, err := data.FetchRepoUsers(ctx.RepoOwner, ctx.RepoName)
+		src.Users = users
+		src.UsersErr = err
+	})
+
+	wg.Go(func() {
+		labels, err := data.FetchRepoLabels(fmt.Sprintf("%s/%s", ctx.RepoOwner, ctx.RepoName))
+		src.Labels = labels
+		src.LabelsErr = err
+	})
+
+	wg.Wait()
+
+	return errors.Join(src.UsersErr, src.LabelsErr)
 }

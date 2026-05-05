@@ -143,3 +143,7 @@ func AllWords(value string) []string {
 	}
 	return words
 }
+
+func (*WhitespaceSource) LoadSuggestions(ctx LoaderContext) error {
+	return nil
+}

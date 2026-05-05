@@ -8,6 +8,11 @@ type Context struct {
 	Content string
 }
 
+type LoaderContext struct {
+	RepoOwner string
+	RepoName  string
+}
+
 type Source interface {
 	// ExtractContext returns a context with the current word under the cursor, where
 	// it starts and ends.
@@ -21,4 +26,5 @@ type Source interface {
 	) (newInput string, newCursorPos tea.Position)
 	ItemsToExclude(input string, cursorPos tea.Position) []string
 	Suggestions(input string, cursorPos tea.Position) []Suggestion
+	LoadSuggestions(ctx LoaderContext) error
 }

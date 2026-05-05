@@ -357,7 +357,7 @@ func (m *Model) SetIsLabeling(isLabeling bool) tea.Cmd {
 		Mode:                             cmpcontroller.ModeLabel,
 		Prompt:                           constants.LabelPrompt,
 		InitialValue:                     strings.Join(labels, ", "),
-		Source:                           cmp.LabelSource{},
+		Source:                           &cmp.LabelSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionLabels,
 		EnterFetch:                       cmpcontroller.FetchSilent,
