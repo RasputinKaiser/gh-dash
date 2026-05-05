@@ -1,4 +1,5 @@
 // Package fuzzyselect houses the generic fuzzy-find select component
+// It receives a completion Source that loads the suggestions asyncly
 package fuzzyselect
 
 import (

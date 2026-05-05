@@ -13,6 +13,7 @@ type LoaderContext struct {
 	RepoName  string
 }
 
+// Sources can load suggestions, return them based on the cursor position and insert them.
 type Source interface {
 	// ExtractContext returns a context with the current word under the cursor, where
 	// it starts and ends.

@@ -1,5 +1,5 @@
-// Package cmpcontroller is used to load completions (e.g. from the network)
-// for the various modes and using the cmp package to display them
+// Package cmpcontroller combines an input with a cmp.Source
+// and allows switching sources on the fly
 package cmpcontroller
 
 import (
