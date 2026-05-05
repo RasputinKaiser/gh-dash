@@ -1,4 +1,4 @@
-package cmp
+package fuzzyselect
 
 import tea "charm.land/bubbletea/v2"
 

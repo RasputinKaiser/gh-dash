@@ -1,5 +1,5 @@
-// Package cmp houses the generic completion component
-package cmp
+// Package fuzzyselect houses the generic fuzzy-find select component
+package fuzzyselect
 
 import (
 	"strings"
@@ -133,6 +133,7 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 
 	suggestions := m.Source.Suggestions(input, cmpCtx.Start)
 	log.Debug("autocomplete.Show", "ctx", cmpCtx, "len(suggestions)", len(suggestions))
+
 	// Filter excluded items first
 	filteredSuggestions := make(
 		[]Suggestion,
@@ -146,24 +147,10 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 		}
 	}
 	if cmpCtx.Content == "" || len(filteredSuggestions) == 0 {
-		log.Info(
-			"Autocomplete.Show - no user input or no suggestions",
-			"content",
-			cmpCtx.Content,
-			"len(excludeMap)",
-			len(excludeMap),
-			"len(suggestions)",
-			len(suggestions),
-			"len(filteredSuggestions)",
-			len(filteredSuggestions),
-			"maxVisible",
-			m.maxVisible,
-		)
 		m.filtered = filteredSuggestions
 		if len(m.filtered) > m.maxVisible {
 			m.filtered = m.filtered[:m.maxVisible]
 		}
-		log.Debug("filtered", "m.filtered", m.filtered)
 		m.selected = 0
 		// respect suppression: don't auto-show if suppressed
 		m.UpdateVisible()
@@ -182,15 +169,6 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 		}
 		m.filtered = append(m.filtered, filteredSuggestions[match.Index])
 	}
-	log.Debug(
-		"Autocomplete.Show",
-		"currentItem",
-		cmpCtx.Content,
-		"len(suggestions)",
-		len(filteredSuggestions),
-		"len(filtered)",
-		len(m.filtered),
-	)
 
 	m.selected = 0
 	// respect suppression: don't auto-show if suppressed

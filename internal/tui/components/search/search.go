@@ -8,8 +8,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmp"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmpcontroller"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/fuzzyselect"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/inputbox"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
 )
@@ -55,7 +55,7 @@ func NewModel(ctx *context.ProgramContext, opts SearchOptions) Model {
 
 	ctl := cmpcontroller.New(
 		ctx,
-		inputbox.ModelOpts{TextInput: &ti, Source: &cmp.SearchQuerySource{}},
+		inputbox.ModelOpts{TextInput: &ti, Source: &fuzzyselect.SearchQuerySource{}},
 	)
 
 	m := Model{
@@ -115,7 +115,7 @@ func (m *Model) Focus() tea.Cmd {
 		Prompt:                           "",
 		Repo:                             repo,
 		SuggestionKind:                   cmpcontroller.SuggestionSearchQuery,
-		Source:                           &cmp.SearchQuerySource{},
+		Source:                           &fuzzyselect.SearchQuerySource{},
 		EnterFetch:                       cmpcontroller.FetchSilent,
 		ConfirmDiscardOnCancel:           false,
 		HideAutocompleteWhenContextEmpty: true,

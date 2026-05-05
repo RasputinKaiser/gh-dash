@@ -12,7 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/dlvhdr/gh-dash/v4/internal/data"
-	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmp"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/fuzzyselect"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/inputbox"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
 )
@@ -56,7 +56,7 @@ type EnterOptions struct {
 	Mode                             Mode
 	Prompt                           string
 	InitialValue                     string
-	Source                           cmp.Source
+	Source                           fuzzyselect.Source
 	Repo                             RepoRef
 	SuggestionKind                   SuggestionKind
 	EnterFetch                       FetchPolicy
@@ -78,7 +78,7 @@ type SourceDataFetchedMsg struct{}
 type Controller struct {
 	ctx               *context.ProgramContext
 	inputBox          inputbox.Model
-	cmp               *cmp.Model
+	fzfSelect         *fuzzyselect.Model
 	mode              Mode
 	prompt            string
 	repo              RepoRef
@@ -92,14 +92,16 @@ type Controller struct {
 
 func New(ctx *context.ProgramContext, opts inputbox.ModelOpts) Controller {
 	inputBox := inputbox.NewModel(ctx, opts)
-	cmp := cmp.NewModel(ctx, opts.Source)
-	inputBox.SetAutocomplete(&cmp)
+	fzfSelect := fuzzyselect.NewModel(ctx, nil)
+	inputBox.SetAutocomplete(&fzfSelect)
 
-	return Controller{
-		ctx:      ctx,
-		inputBox: inputBox,
-		cmp:      &cmp,
+	ctl := Controller{
+		ctx:       ctx,
+		inputBox:  inputBox,
+		fzfSelect: &fzfSelect,
 	}
+
+	return ctl
 }
 
 func (c *Controller) Value() string {
@@ -131,12 +133,12 @@ func (c *Controller) ViewCompletions() string {
 }
 
 func (c *Controller) Width() int {
-	return c.cmp.Width()
+	return c.fzfSelect.Width()
 }
 
 func (c *Controller) SetWidth(width int) {
 	c.inputBox.SetWidth(width)
-	c.cmp.SetWidth(width)
+	c.fzfSelect.SetWidth(width)
 }
 
 func (c *Controller) Column() int {
@@ -150,7 +152,7 @@ func (c *Controller) CursorEnd() {
 func (c *Controller) UpdateProgramContext(ctx *context.ProgramContext) {
 	c.ctx = ctx
 	c.inputBox.UpdateProgramContext(ctx)
-	c.cmp.UpdateProgramContext(ctx)
+	c.fzfSelect.UpdateProgramContext(ctx)
 }
 
 func (c *Controller) Exit() {
@@ -170,6 +172,11 @@ func (c *Controller) Exit() {
 func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
 	c.inputBox.Reset()
 	c.inputBox.SetValue(opts.InitialValue)
+	if opts.Source != nil {
+		cmp := fuzzyselect.NewModel(c.ctx, opts.Source)
+		c.fzfSelect = &cmp
+		c.inputBox.SetAutocomplete(&cmp)
+	}
 	c.CursorEnd()
 	c.resetAutocompleteState()
 	c.mode = opts.Mode
@@ -212,7 +219,7 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 		}
 
 		switch {
-		case key.Matches(msg, cmp.RefreshSuggestionsKey):
+		case key.Matches(msg, fuzzyselect.RefreshSuggestionsKey):
 			if c.suggestionKind == SuggestionNone {
 				return nil, true
 			}
@@ -251,7 +258,7 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 			}
 		}
 
-		var previousContext cmp.Context
+		var previousContext fuzzyselect.Context
 		if c.usesAutocomplete() {
 			previousContext = c.inputBox.CurrentAutocompleteContext()
 		}
@@ -263,10 +270,10 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 			currentContext := c.inputBox.CurrentAutocompleteContext()
 			log.Debug("refreshing autocomplete", "ctx", currentContext)
 			if currentContext != previousContext {
-				if c.hideOnEmpty && currentContext == (cmp.Context{}) {
-					c.cmp.Hide()
+				if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
+					c.fzfSelect.Hide()
 				} else {
-					c.cmp.Show(
+					c.fzfSelect.Show(
 						c.inputBox.Value(),
 						currentContext,
 						c.inputBox.AutocompleteItemsToExclude(),
@@ -279,9 +286,9 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 	}
 
 	switch msg.(type) {
-	case spinner.TickMsg, cmp.ClearFetchStatusMsg:
+	case spinner.TickMsg, fuzzyselect.ClearFetchStatusMsg:
 		var acCmd tea.Cmd
-		*c.cmp, acCmd = c.cmp.Update(msg)
+		*c.fzfSelect, acCmd = c.fzfSelect.Update(msg)
 		return acCmd, c.Active() || c.suggestionKind != SuggestionNone
 	}
 
@@ -325,8 +332,8 @@ func (c *Controller) setDiscardPrompt() {
 }
 
 func (c *Controller) resetAutocompleteState() {
-	c.cmp.Reset()
-	c.cmp.Hide()
+	c.fzfSelect.Reset()
+	c.fzfSelect.Hide()
 }
 
 func (c Controller) showSuggestionsFromCurrentContext() {
@@ -335,13 +342,13 @@ func (c Controller) showSuggestionsFromCurrentContext() {
 	}
 
 	currentContext := c.inputBox.CurrentAutocompleteContext()
-	if c.hideOnEmpty && currentContext == (cmp.Context{}) {
-		c.cmp.Hide()
+	if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
+		c.fzfSelect.Hide()
 		return
 	}
 	exclude := c.inputBox.AutocompleteItemsToExclude()
 	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext, "exclude", exclude)
-	c.cmp.Show(c.inputBox.Value(), currentContext, exclude)
+	c.fzfSelect.Show(c.inputBox.Value(), currentContext, exclude)
 }
 
 func (c Controller) usesAutocomplete() bool {
@@ -356,12 +363,12 @@ func (c Controller) usesAutocomplete() bool {
 func (c Controller) loadSuggestions(showLoading bool) tea.Cmd {
 	var spinnerTickCmd tea.Cmd
 	if showLoading {
-		spinnerTickCmd = c.cmp.SetFetchLoading()
+		spinnerTickCmd = c.fzfSelect.SetFetchLoading()
 	}
 
 	fetchCmd := func() tea.Msg {
-		err := c.cmp.Source.LoadSuggestions(
-			cmp.LoaderContext{RepoOwner: c.repo.Owner, RepoName: c.repo.Name},
+		err := c.fzfSelect.Source.LoadSuggestions(
+			fuzzyselect.LoaderContext{RepoOwner: c.repo.Owner, RepoName: c.repo.Name},
 		)
 		if err != nil {
 			return SourceFetchFailedMsg{Err: err}

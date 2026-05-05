@@ -53,9 +53,9 @@ func suggestions(values ...string) []cmp.Suggestion {
 func TestEnterCommentModeResetsAutocompleteState(t *testing.T) {
 	data.ClearUserCache()
 	c := newTestController(t)
-	c.cmp.SetSuggestions(suggestions("bug", "feature"))
-	c.cmp.Show("bug", nil)
-	require.True(t, c.cmp.HasSuggestions())
+	c.fzfSelect.SetSuggestions(suggestions("bug", "feature"))
+	c.fzfSelect.Show("bug", nil)
+	require.True(t, c.fzfSelect.HasSuggestions())
 
 	c.Enter(EnterOptions{
 		Mode:                             ModeComment,
@@ -68,16 +68,16 @@ func TestEnterCommentModeResetsAutocompleteState(t *testing.T) {
 		HideAutocompleteWhenContextEmpty: true,
 	})
 
-	require.False(t, c.cmp.HasSuggestions())
-	require.False(t, c.cmp.IsVisible())
+	require.False(t, c.fzfSelect.HasSuggestions())
+	require.False(t, c.fzfSelect.IsVisible())
 }
 
 func TestEnterAssignModeResetsAutocompleteState(t *testing.T) {
 	data.ClearUserCache()
 	c := newTestController(t)
-	c.cmp.SetSuggestions(suggestions("bug", "feature"))
-	c.cmp.Show("bug", nil)
-	require.True(t, c.cmp.HasSuggestions())
+	c.fzfSelect.SetSuggestions(suggestions("bug", "feature"))
+	c.fzfSelect.Show("bug", nil)
+	require.True(t, c.fzfSelect.HasSuggestions())
 
 	c.Enter(EnterOptions{
 		Mode:                             ModeAssign,
@@ -89,8 +89,8 @@ func TestEnterAssignModeResetsAutocompleteState(t *testing.T) {
 		HideAutocompleteWhenContextEmpty: false,
 	})
 
-	require.False(t, c.cmp.HasSuggestions())
-	require.False(t, c.cmp.IsVisible())
+	require.False(t, c.fzfSelect.HasSuggestions())
+	require.False(t, c.fzfSelect.IsVisible())
 }
 
 func TestEnterLabelModePrepopulatesCurrentLabels(t *testing.T) {
@@ -129,7 +129,7 @@ func TestRepoUsersFetchedUpdatesControllerState(t *testing.T) {
 	require.True(t, handled)
 	require.Len(t, c.repoUsers, 1)
 	require.Equal(t, "alice", c.repoUsers[0].Login)
-	require.True(t, c.cmp.IsVisible())
+	require.True(t, c.fzfSelect.IsVisible())
 }
 
 func TestRepoLabelsFetchedUpdatesControllerState(t *testing.T) {
@@ -151,7 +151,7 @@ func TestRepoLabelsFetchedUpdatesControllerState(t *testing.T) {
 	require.True(t, handled)
 	require.Len(t, c.repoLabels, 1)
 	require.Equal(t, "bug", c.repoLabels[0].Name)
-	require.True(t, c.cmp.IsVisible())
+	require.True(t, c.fzfSelect.IsVisible())
 }
 
 func TestEnterSilentFetchReturnsCommand(t *testing.T) {
@@ -203,13 +203,13 @@ func TestCommentModeHidesPopupWhenMentionContextDisappears(t *testing.T) {
 		ConfirmDiscardOnCancel:           true,
 		HideAutocompleteWhenContextEmpty: true,
 	})
-	c.cmp.SetSuggestions(suggestions("alice"))
+	c.fzfSelect.SetSuggestions(suggestions("alice"))
 	c.showSuggestionsFromCurrentContext()
-	require.True(t, c.cmp.IsVisible())
+	require.True(t, c.fzfSelect.IsVisible())
 
 	c.inputBox.SetValue("done")
 	c.showSuggestionsFromCurrentContext()
-	require.False(t, c.cmp.IsVisible())
+	require.False(t, c.fzfSelect.IsVisible())
 }
 
 func TestCommentModeHidesPopupWhenMentionContextDisappearsWhitespace(t *testing.T) {
@@ -226,11 +226,11 @@ func TestCommentModeHidesPopupWhenMentionContextDisappearsWhitespace(t *testing.
 		ConfirmDiscardOnCancel:           true,
 		HideAutocompleteWhenContextEmpty: true,
 	})
-	c.cmp.SetSuggestions(suggestions("alice"))
+	c.fzfSelect.SetSuggestions(suggestions("alice"))
 	c.Update(c.inputBox.Focus())
 	c.inputBox.CursorEnd()
 	c.showSuggestionsFromCurrentContext()
-	require.False(t, c.cmp.IsVisible())
+	require.False(t, c.fzfSelect.IsVisible())
 }
 
 func TestCommentModeShowsPopupForBareAtMention(t *testing.T) {
@@ -246,11 +246,11 @@ func TestCommentModeShowsPopupForBareAtMention(t *testing.T) {
 		ConfirmDiscardOnCancel:           true,
 		HideAutocompleteWhenContextEmpty: true,
 	})
-	c.cmp.SetSuggestions(suggestions("alice"))
+	c.fzfSelect.SetSuggestions(suggestions("alice"))
 
 	_, handled := c.Update(tea.KeyPressMsg{Text: "@"})
 	require.True(t, handled)
-	require.True(t, c.cmp.IsVisible())
+	require.True(t, c.fzfSelect.IsVisible())
 }
 
 func TestAssignModeShowsPopupForEmptyContext(t *testing.T) {
@@ -266,10 +266,10 @@ func TestAssignModeShowsPopupForEmptyContext(t *testing.T) {
 		EnterFetch:                       FetchNone,
 		HideAutocompleteWhenContextEmpty: false,
 	})
-	c.cmp.SetSuggestions(suggestions("alice"))
+	c.fzfSelect.SetSuggestions(suggestions("alice"))
 	c.showSuggestionsFromCurrentContext()
 
-	require.True(t, c.cmp.IsVisible())
+	require.True(t, c.fzfSelect.IsVisible())
 }
 
 func TestEscapeInCommentModeShowsDiscardPrompt(t *testing.T) {

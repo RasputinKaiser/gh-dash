@@ -10,7 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmp"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/fuzzyselect"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
 )
 
@@ -22,14 +22,14 @@ type Model struct {
 	textInput *textinput.Model
 	inputHelp help.Model
 	prompt    string
-	cmp       *cmp.Model
-	cmpSource cmp.Source
+	cmp       *fuzzyselect.Model
+	cmpSource fuzzyselect.Source
 }
 
 var inputKeys = []key.Binding{
 	key.NewBinding(key.WithKeys("ctrl+d"), key.WithHelp("Ctrl+d", "submit")),
 	key.NewBinding(key.WithKeys("ctrl+c", "esc"), key.WithHelp("Ctrl+c/esc", "cancel")),
-	cmp.ToggleSuggestions,
+	fuzzyselect.ToggleSuggestions,
 }
 
 const DefaultInputHeight = 5
@@ -71,7 +71,7 @@ func DefaultTextInput(ctx *context.ProgramContext) textinput.Model {
 }
 
 type ModelOpts struct {
-	Source    cmp.Source
+	Source    fuzzyselect.Source
 	TextArea  *textarea.Model
 	TextInput *textinput.Model
 }
@@ -95,13 +95,13 @@ func NewModel(ctx *context.ProgramContext, opts ModelOpts) Model {
 	}
 }
 
-func (m *Model) SetAutocomplete(cmp *cmp.Model) {
+func (m *Model) SetAutocomplete(cmp *fuzzyselect.Model) {
 	m.cmp = cmp
 }
 
-func (m Model) CurrentAutocompleteContext() cmp.Context {
+func (m Model) CurrentAutocompleteContext() fuzzyselect.Context {
 	if m.cmp.Source == nil {
-		return cmp.Context{}
+		return fuzzyselect.Context{}
 	}
 
 	return m.cmp.Source.ExtractContext(m.Value(), m.GetAbsoluteCursorPosition())
@@ -119,7 +119,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		// Allow toggling suggestions at any time
-		if m.cmp != nil && key.Matches(msg, cmp.ToggleSuggestions) {
+		if m.cmp != nil && key.Matches(msg, fuzzyselect.ToggleSuggestions) {
 			if m.cmp.IsVisible() {
 				m.cmp.Suppress()
 				return m, nil
@@ -135,13 +135,13 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.cmp != nil &&
 			(m.cmp.IsVisible() || m.cmp.HasSuggestions()) {
 			switch {
-			case key.Matches(msg, cmp.PrevKey):
+			case key.Matches(msg, fuzzyselect.PrevKey):
 				m.cmp.Prev()
 				return m, nil
-			case key.Matches(msg, cmp.NextKey):
+			case key.Matches(msg, fuzzyselect.NextKey):
 				m.cmp.Next()
 				return m, nil
-			case m.cmp.Selected() != "" && key.Matches(msg, cmp.SelectKey):
+			case m.cmp.Selected() != "" && key.Matches(msg, fuzzyselect.SelectKey):
 				selected := m.cmp.Selected()
 				if selected != "" && m.cmp.Source != nil {
 					currentValue := m.Value()

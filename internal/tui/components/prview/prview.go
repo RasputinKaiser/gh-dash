@@ -13,8 +13,8 @@ import (
 	"github.com/dlvhdr/gh-dash/v4/internal/data"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/common"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/carousel"
-	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmp"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/cmpcontroller"
+	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/fuzzyselect"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/inputbox"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prrow"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/prssection"
@@ -86,21 +86,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, tasks.ApprovePR(m.ctx, sid, m.pr.Data.Primary, comment)
 
 		case cmpcontroller.ModeAssign:
-			usernames := cmp.AllWords(value)
+			usernames := fuzzyselect.AllWords(value)
 			if len(usernames) > 0 {
 				return m, tasks.AssignPR(m.ctx, sid, m.pr.Data.Primary, usernames)
 			}
 			return m, nil
 
 		case cmpcontroller.ModeUnassign:
-			usernames := cmp.AllWords(value)
+			usernames := fuzzyselect.AllWords(value)
 			if len(usernames) > 0 {
 				return m, tasks.UnassignPR(m.ctx, sid, m.pr.Data.Primary, usernames)
 			}
 			return m, nil
 
 		case cmpcontroller.ModeLabel:
-			labels := cmp.CurrentLabels(value)
+			labels := fuzzyselect.CurrentLabels(value)
 			if len(labels) > 0 || len(m.pr.Data.Primary.Labels.Nodes) > 0 {
 				return m, m.label(labels)
 			}
@@ -623,7 +623,7 @@ func (m *Model) SetIsCommenting(isCommenting bool) tea.Cmd {
 	cmd := m.editor.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeComment,
 		Prompt:                           constants.CommentPrompt,
-		Source:                           &cmp.UserMentionSource{},
+		Source:                           &fuzzyselect.UserMentionSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionUsers,
 		EnterFetch:                       cmpcontroller.FetchSilent,
@@ -657,7 +657,7 @@ func (m *Model) SetIsApproving(isApproving bool) tea.Cmd {
 		Mode:                             cmpcontroller.ModeApprove,
 		Prompt:                           constants.ApprovalPrompt,
 		InitialValue:                     m.ctx.Config.Defaults.PrApproveComment,
-		Source:                           &cmp.WhitespaceSource{},
+		Source:                           &fuzzyselect.WhitespaceSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionUsers,
 		EnterFetch:                       cmpcontroller.FetchSilent,
@@ -692,7 +692,7 @@ func (m *Model) SetIsAssigning(isAssigning bool) tea.Cmd {
 		Mode:                             cmpcontroller.ModeAssign,
 		Prompt:                           constants.AssignPrompt,
 		InitialValue:                     initialValue,
-		Source:                           &cmp.WhitespaceSource{},
+		Source:                           &fuzzyselect.WhitespaceSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionUsers,
 		EnterFetch:                       cmpcontroller.FetchSilent,
@@ -797,7 +797,7 @@ func (m *Model) SetIsLabeling(isLabeling bool) tea.Cmd {
 		Mode:                             cmpcontroller.ModeLabel,
 		Prompt:                           constants.LabelPrompt,
 		InitialValue:                     strings.Join(labels, ", "),
-		Source:                           &cmp.LabelSource{},
+		Source:                           &fuzzyselect.LabelSource{},
 		Repo:                             m.repoRef(),
 		SuggestionKind:                   cmpcontroller.SuggestionLabels,
 		EnterFetch:                       cmpcontroller.FetchSilent,
