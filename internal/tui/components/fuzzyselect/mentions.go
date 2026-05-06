@@ -64,7 +64,7 @@ func (*UserMentionSource) ExtractContext(input string, cursorPos tea.Position) C
 }
 
 func (src *UserMentionSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
-	suggestions := make([]Suggestion, len(src.Users))
+	suggestions := make([]Suggestion, 0)
 	for _, user := range src.Users {
 		suggestions = append(suggestions, Suggestion{Value: user.Login, Detail: user.Name})
 	}

@@ -68,7 +68,12 @@ func FetchRepoUsers(owner, repoName string) ([]User, error) {
 		return nil, err
 	}
 
-	users := result.Repository.MentionableUsers.Nodes
+	users := make([]User, 0)
+	for _, user := range result.Repository.MentionableUsers.Nodes {
+		if user.Login != "" {
+			users = append(users, user)
+		}
+	}
 
 	userCacheMu.Lock()
 	defer userCacheMu.Unlock()

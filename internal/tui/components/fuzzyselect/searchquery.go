@@ -18,20 +18,44 @@ type SearchQuerySource struct {
 	UsersErr  error
 }
 
+func authorPrefix(info WordInfo) (string, bool) {
+	if strings.HasPrefix(info.Word, "author:") {
+		return "author:", true
+	}
+
+	if strings.HasPrefix(info.Word, "-author:") {
+		return "-author:", true
+	}
+
+	return "", false
+}
+
+func labelPrefix(info WordInfo) (string, bool) {
+	if strings.HasPrefix(info.Word, "label:") {
+		return "label:", true
+	}
+
+	if strings.HasPrefix(info.Word, "-label:") {
+		return "-label:", true
+	}
+
+	return "", false
+}
+
 func (*SearchQuerySource) ExtractContext(input string, cursorPos tea.Position) Context {
 	info := ExtractWordAtCursor(input, cursorPos)
-	if strings.HasPrefix(info.Word, "author:") {
-		c, _ := strings.CutPrefix(info.Word, "author:")
+	if prefix, ok := authorPrefix(info); ok {
+		c, _ := strings.CutPrefix(info.Word, prefix)
 		return Context{
-			Start:   tea.Position{X: info.StartIdx.X + len("author:"), Y: info.StartIdx.Y},
+			Start:   tea.Position{X: info.StartIdx.X + len(prefix), Y: info.StartIdx.Y},
 			End:     info.EndIdx,
 			Content: c,
 		}
 	}
-	if strings.HasPrefix(info.Word, "label:") {
-		c, _ := strings.CutPrefix(info.Word, "label:")
+	if prefix, ok := labelPrefix(info); ok {
+		c, _ := strings.CutPrefix(info.Word, prefix)
 		return Context{
-			Start:   tea.Position{X: info.StartIdx.X + len("label:"), Y: info.StartIdx.Y},
+			Start:   tea.Position{X: info.StartIdx.X + len(prefix), Y: info.StartIdx.Y},
 			End:     info.EndIdx,
 			Content: c,
 		}
@@ -45,7 +69,7 @@ func (*SearchQuerySource) ExtractContext(input string, cursorPos tea.Position) C
 
 func (src *SearchQuerySource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
 	wordInfo := ExtractWordAtCursor(input, cursorPos)
-	if strings.HasPrefix(wordInfo.Word, "author:") {
+	if _, ok := authorPrefix(wordInfo); ok {
 		suggestions := make([]Suggestion, 0)
 		for _, user := range src.Users {
 			if user.Login != "" {
@@ -56,7 +80,7 @@ func (src *SearchQuerySource) Suggestions(input string, cursorPos tea.Position) 
 		return suggestions
 	}
 
-	if strings.HasPrefix(wordInfo.Word, "label:") {
+	if _, ok := labelPrefix(wordInfo); ok {
 		suggestions := make([]Suggestion, 0, len(src.Labels))
 		for _, label := range src.Labels {
 			suggestions = append(suggestions, Suggestion{

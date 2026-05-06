@@ -33,7 +33,7 @@ func (*LabelSource) ExtractContext(input string, cursorPos tea.Position) Context
 }
 
 func (src *LabelSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
-	suggestions := make([]Suggestion, 0, len(src.Labels))
+	suggestions := make([]Suggestion, 0)
 	for _, label := range src.Labels {
 		suggestions = append(suggestions, Suggestion{
 			Value:  label.Name,
