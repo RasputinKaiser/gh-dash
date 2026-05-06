@@ -351,10 +351,13 @@ func (m *BaseModel) GetIsLoading() bool {
 func (m *BaseModel) SetIsSearching(val bool) tea.Cmd {
 	m.IsSearching = val
 	if val {
+		cmds := make([]tea.Cmd, 0)
 		cmd := m.SearchBar.Focus()
+		cmds = append(cmds, cmd)
 		m.SearchBar.CursorEnd()
-		m.SearchBar, _ = m.SearchBar.Update(nil)
-		return cmd
+		m.SearchBar, cmd = m.SearchBar.Update(nil)
+		cmds = append(cmds, cmd)
+		return tea.Sequence(cmds...)
 	} else {
 		m.SearchBar.Blur()
 		return nil

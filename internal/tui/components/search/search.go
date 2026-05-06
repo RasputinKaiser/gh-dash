@@ -55,7 +55,7 @@ func NewModel(ctx *context.ProgramContext, opts SearchOptions) Model {
 
 	ctl := cmpcontroller.New(
 		ctx,
-		inputbox.ModelOpts{TextInput: &ti, Source: &fuzzyselect.SearchQuerySource{}},
+		inputbox.ModelOpts{TextInput: &ti},
 	)
 
 	m := Model{
@@ -110,12 +110,11 @@ func (m *Model) Repo() (cmpcontroller.RepoRef, bool) {
 
 func (m *Model) Focus() tea.Cmd {
 	repo, _ := m.Repo()
+	m.cmpctl.SetAutocompleteSource(&fuzzyselect.SearchQuerySource{})
 	return m.cmpctl.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeSearch,
 		Prompt:                           "",
 		Repo:                             repo,
-		SuggestionKind:                   cmpcontroller.SuggestionSearchQuery,
-		Source:                           &fuzzyselect.SearchQuerySource{},
 		EnterFetch:                       cmpcontroller.FetchSilent,
 		ConfirmDiscardOnCancel:           false,
 		HideAutocompleteWhenContextEmpty: true,

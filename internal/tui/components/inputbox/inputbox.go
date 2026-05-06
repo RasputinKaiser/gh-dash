@@ -23,7 +23,6 @@ type Model struct {
 	inputHelp help.Model
 	prompt    string
 	cmp       *fuzzyselect.Model
-	cmpSource fuzzyselect.Source
 }
 
 var inputKeys = []key.Binding{
@@ -71,7 +70,6 @@ func DefaultTextInput(ctx *context.ProgramContext) textinput.Model {
 }
 
 type ModelOpts struct {
-	Source    fuzzyselect.Source
 	TextArea  *textarea.Model
 	TextInput *textinput.Model
 }

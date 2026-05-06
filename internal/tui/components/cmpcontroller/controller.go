@@ -29,15 +29,6 @@ const (
 	ModeSearch
 )
 
-type SuggestionKind int
-
-const (
-	SuggestionNone SuggestionKind = iota
-	SuggestionUsers
-	SuggestionLabels
-	SuggestionSearchQuery
-)
-
 type FetchPolicy int
 
 const (
@@ -56,9 +47,7 @@ type EnterOptions struct {
 	Mode                             Mode
 	Prompt                           string
 	InitialValue                     string
-	Source                           fuzzyselect.Source
 	Repo                             RepoRef
-	SuggestionKind                   SuggestionKind
 	EnterFetch                       FetchPolicy
 	ConfirmDiscardOnCancel           bool
 	HideAutocompleteWhenContextEmpty bool
@@ -82,7 +71,6 @@ type Controller struct {
 	mode              Mode
 	prompt            string
 	repo              RepoRef
-	suggestionKind    SuggestionKind
 	confirmDiscard    bool
 	showConfirmCancel bool
 	hideOnEmpty       bool
@@ -162,27 +150,25 @@ func (c *Controller) Exit() {
 	c.mode = ModeNone
 	c.prompt = ""
 	c.repo = RepoRef{}
-	c.suggestionKind = SuggestionNone
 	c.confirmDiscard = false
 	c.showConfirmCancel = false
 	c.hideOnEmpty = false
 }
 
-// todo make pinter
+func (c *Controller) SetAutocompleteSource(src fuzzyselect.Source) {
+	cmp := fuzzyselect.NewModel(c.ctx, src)
+	c.fzfSelect = &cmp
+	c.inputBox.SetAutocomplete(&cmp)
+}
+
 func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
 	c.inputBox.Reset()
 	c.inputBox.SetValue(opts.InitialValue)
-	if opts.Source != nil {
-		cmp := fuzzyselect.NewModel(c.ctx, opts.Source)
-		c.fzfSelect = &cmp
-		c.inputBox.SetAutocomplete(&cmp)
-	}
 	c.CursorEnd()
 	c.resetAutocompleteState()
 	c.mode = opts.Mode
 	c.prompt = opts.Prompt
 	c.repo = opts.Repo
-	c.suggestionKind = opts.SuggestionKind
 	c.confirmDiscard = opts.ConfirmDiscardOnCancel
 	c.showConfirmCancel = false
 	c.hideOnEmpty = opts.HideAutocompleteWhenContextEmpty
@@ -220,9 +206,6 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 
 		switch {
 		case key.Matches(msg, fuzzyselect.RefreshSuggestionsKey):
-			if c.suggestionKind == SuggestionNone {
-				return nil, true
-			}
 			c.clearRelevantCache()
 			cmds = append(cmds, c.loadSuggestions(true))
 		}
@@ -289,7 +272,7 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 	case spinner.TickMsg, fuzzyselect.ClearFetchStatusMsg:
 		var acCmd tea.Cmd
 		*c.fzfSelect, acCmd = c.fzfSelect.Update(msg)
-		return acCmd, c.Active() || c.suggestionKind != SuggestionNone
+		return acCmd, c.Active()
 	}
 
 	c.inputBox, taCmd = c.inputBox.Update(msg)
@@ -302,16 +285,16 @@ func (c *Controller) LineFromBottom() int {
 }
 
 func (c *Controller) clearRelevantCache() {
-	switch c.suggestionKind {
-	case SuggestionUsers:
+	switch c.fzfSelect.Source.(type) {
+	case *fuzzyselect.UserMentionSource:
 		if c.repo.NameWithOwner != "" {
 			data.ClearRepoUserCache(c.repo.NameWithOwner)
 		}
-	case SuggestionLabels:
+	case *fuzzyselect.LabelSource:
 		if c.repo.NameWithOwner != "" {
 			data.ClearRepoLabelCache(c.repo.NameWithOwner)
 		}
-	case SuggestionSearchQuery:
+	case *fuzzyselect.SearchQuerySource:
 		if c.repo.NameWithOwner != "" {
 			data.ClearRepoLabelCache(c.repo.NameWithOwner)
 			data.ClearRepoUserCache(c.repo.NameWithOwner)
@@ -362,6 +345,11 @@ func (c Controller) usesAutocomplete() bool {
 
 func (c Controller) loadSuggestions(showLoading bool) tea.Cmd {
 	var spinnerTickCmd tea.Cmd
+	if c.fzfSelect.Source == nil {
+		log.Error("cannot load completion suggestion without a source")
+		return nil
+	}
+
 	if showLoading {
 		spinnerTickCmd = c.fzfSelect.SetFetchLoading()
 	}
