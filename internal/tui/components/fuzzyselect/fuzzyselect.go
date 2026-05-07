@@ -44,25 +44,40 @@ func (s suggestionList) Len() int {
 var (
 	NextKey = key.NewBinding(
 		key.WithKeys("down", "ctrl+n"),
-		key.WithHelp("↓/Ctrl+n", "next"),
+		key.WithHelp("↓/ctrl+n", "next"),
 	)
 	PrevKey = key.NewBinding(
 		key.WithKeys("up", "ctrl+p"),
-		key.WithHelp("↑/Ctrl+p", "previous"),
+		key.WithHelp("↑/ctrl+p", "previous"),
 	)
 	SelectKey = key.NewBinding(
-		key.WithKeys("tab", "enter", "ctrl+y"),
-		key.WithHelp("tab/enter/Ctrl+y", "select"),
+		key.WithKeys("ctrl+y"),
+		key.WithHelp("ctrl+y", "select"),
 	)
 	RefreshSuggestionsKey = key.NewBinding(
 		key.WithKeys("ctrl+f"),
-		key.WithHelp("Ctrl+f", "refresh suggestions"),
+		key.WithHelp("ctrl+f", "refresh"),
 	)
 	ToggleSuggestions = key.NewBinding(
 		key.WithKeys("ctrl+h"),
-		key.WithHelp("Ctrl+h", "toggle suggestions"),
+		key.WithHelp("ctrl+h", "toggle"),
 	)
 )
+
+type keyMap struct{}
+
+func (km keyMap) ShortHelp() []key.Binding {
+	return []key.Binding{
+		NextKey, PrevKey, SelectKey, RefreshSuggestionsKey, ToggleSuggestions,
+	}
+}
+
+func (km keyMap) FullHelp() [][]key.Binding {
+	return [][]key.Binding{
+		{NextKey, PrevKey, SelectKey},
+		{RefreshSuggestionsKey, ToggleSuggestions},
+	}
+}
 
 const (
 	FetchStateIdle FetchState = iota
@@ -89,16 +104,16 @@ func NewFetchSuggestionsRequestedCmd(force bool) tea.Cmd {
 }
 
 type Model struct {
-	ctx            *context.ProgramContext
-	suggestionHelp help.Model
-	filtered       []Suggestion
-	selected       int
-	visible        bool
-	maxVisible     int
-	width          int
-	fetchState     FetchState
-	fetchError     error
-	spinner        spinner.Model
+	ctx        *context.ProgramContext
+	help       help.Model
+	filtered   []Suggestion
+	selected   int
+	visible    bool
+	maxVisible int
+	width      int
+	fetchState FetchState
+	fetchError error
+	spinner    spinner.Model
 	// whether the user explicitly hid the suggestions; when true
 	// Show() will not re-open the popup automatically until Unsuppress()
 	hiddenByUser bool
@@ -112,17 +127,18 @@ func NewModel(ctx *context.ProgramContext, src Source) Model {
 	sp.Style = lipgloss.NewStyle().Foreground(ctx.Theme.SecondaryText)
 
 	h := help.New()
+	h.ShowAll = false
 	h.Styles = ctx.Styles.Help.BubbleStyles
 	return Model{
-		ctx:            ctx,
-		suggestionHelp: h,
-		visible:        false,
-		selected:       0,
-		maxVisible:     4,
-		width:          30,
-		fetchState:     FetchStateIdle,
-		spinner:        sp,
-		Source:         src,
+		ctx:        ctx,
+		help:       h,
+		visible:    false,
+		selected:   0,
+		maxVisible: 4,
+		width:      30,
+		fetchState: FetchStateIdle,
+		spinner:    sp,
+		Source:     src,
 	}
 }
 
@@ -246,6 +262,7 @@ func (m *Model) Width() int {
 
 func (m *Model) SetWidth(width int) {
 	m.width = max(0, width)
+	m.help.SetWidth(m.width)
 }
 
 func (m *Model) View() string {
@@ -262,14 +279,15 @@ func (m *Model) View() string {
 	var b strings.Builder
 
 	popupStyle := m.ctx.Styles.Autocomplete.PopupStyle
-	selectedPrefix := constants.SelectionIcon + " "
+	helpStyle := m.ctx.Styles.Autocomplete.HelpStyle.Width(m.width)
+	selectedPrefix := m.ctx.Styles.Autocomplete.Pointer.Render(constants.SelectionIcon + " ")
 	normalPrefix := "  "
 	valueColStyle := lipgloss.NewStyle().Bold(true).Foreground(m.ctx.Theme.PrimaryText)
 	detailColStyle := lipgloss.NewStyle().Foreground(m.ctx.Theme.FaintText)
 
 	var rows []string
 	selectedBgStyle := lipgloss.NewStyle().Background(m.ctx.Theme.SelectedBackground)
-	maxRowWidth := 0
+	maxRowWidth := m.width
 	for i := 0; i < numRows; i++ {
 		if i >= numVisible {
 			continue
@@ -333,11 +351,17 @@ func (m *Model) View() string {
 		statusView = m.ctx.Styles.Common.FailureGlyph + " " + errMsg
 	}
 
+	parts := make([]string, 0)
+	parts = append(parts, b.String())
+	if statusView != "" {
+		parts = append(parts, statusView)
+	}
+	parts = append(parts, helpStyle.Render(m.help.View(keyMap{})))
+
 	return popupStyle.Render(
 		lipgloss.JoinVertical(
 			lipgloss.Left,
-			b.String(),
-			statusView,
+			parts...,
 		),
 	)
 }
@@ -405,5 +429,5 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 func (m *Model) UpdateProgramContext(ctx *context.ProgramContext) {
 	m.ctx = ctx
-	m.suggestionHelp.Styles = ctx.Styles.Help.BubbleStyles
+	m.help.Styles = ctx.Styles.Help.BubbleStyles
 }

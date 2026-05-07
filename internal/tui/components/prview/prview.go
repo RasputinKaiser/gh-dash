@@ -586,7 +586,9 @@ func (m *Model) EnrichCurrRow() tea.Cmd {
 func (m *Model) SetWidth(width int) {
 	m.width = width
 	m.carousel.SetWidth(width)
-	m.editor.SetWidth(width)
+	m.editor.SetWidth(
+		m.getIndentedContentWidth() - m.ctx.Styles.Sidebar.InputBox.GetHorizontalFrameSize(),
+	)
 }
 
 func (m *Model) IsTextInputBoxFocused() bool {
@@ -633,7 +635,7 @@ func (m *Model) SetIsCommenting(isCommenting bool) tea.Cmd {
 }
 
 func (m *Model) getIndentedContentWidth() int {
-	return m.width - 4*m.ctx.Styles.Sidebar.ContentPadding
+	return m.width - 2*m.ctx.Styles.Sidebar.ContentPadding
 }
 
 func (m *Model) GetIsApproving() bool {
@@ -686,7 +688,7 @@ func (m *Model) SetIsAssigning(isAssigning bool) tea.Cmd {
 		initialValue = m.ctx.User
 	}
 
-	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{})
+	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithoutAtSymbol: true})
 	cmd := m.editor.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeAssign,
 		Prompt:                           constants.AssignPrompt,

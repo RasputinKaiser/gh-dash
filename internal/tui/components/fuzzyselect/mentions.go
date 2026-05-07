@@ -9,11 +9,12 @@ import (
 
 // UserMentionSource implements the Source interface.
 type UserMentionSource struct {
-	Users []data.User
-	Err   error
+	WithoutAtSymbol bool
+	Users           []data.User
+	Err             error
 }
 
-func (*UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Context {
+func (src *UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Context {
 	if input == "" {
 		return Context{}
 	}
@@ -44,7 +45,7 @@ func (*UserMentionSource) ExtractContext(input string, cursorPos tea.Position) C
 		userStart = i
 	}
 
-	if userStart >= len(runes) || runes[userStart] != '@' {
+	if userStart >= len(runes) || (!src.WithoutAtSymbol && runes[userStart] != '@') {
 		return Context{}
 	}
 
@@ -72,7 +73,7 @@ func (src *UserMentionSource) Suggestions(input string, cursorPos tea.Position) 
 	return suggestions
 }
 
-func (*UserMentionSource) InsertSuggestion(
+func (src *UserMentionSource) InsertSuggestion(
 	input string,
 	suggestion string,
 	contextStart tea.Position,
@@ -80,7 +81,10 @@ func (*UserMentionSource) InsertSuggestion(
 ) (newInput string, newCursorPos tea.Position) {
 	lines := lines(input)
 	runes := []rune(lines[contextStart.Y])
-	replacement := "@" + suggestion + " "
+	replacement := suggestion + " "
+	if !src.WithoutAtSymbol {
+		replacement = "@" + replacement
+	}
 	newLine := string(runes[:contextStart.X]) + replacement + string(runes[contextEnd.X:])
 
 	before := joinLines(lines[:contextStart.Y])

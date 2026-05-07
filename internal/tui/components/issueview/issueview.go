@@ -253,7 +253,9 @@ func (m *Model) getIndentedContentWidth() int {
 
 func (m *Model) SetWidth(width int) {
 	m.width = width
-	m.editor.SetWidth(width)
+	m.editor.SetWidth(
+		m.getIndentedContentWidth() - m.ctx.Styles.Sidebar.InputBox.GetHorizontalFrameSize(),
+	)
 }
 
 func (m *Model) SetSectionId(id int) {
@@ -321,7 +323,7 @@ func (m *Model) SetIsAssigning(isAssigning bool) tea.Cmd {
 		initialValue = m.ctx.User
 	}
 
-	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{})
+	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithoutAtSymbol: true})
 	cmd := m.editor.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeAssign,
 		Prompt:                           constants.AssignPrompt,

@@ -330,7 +330,7 @@ func (c Controller) showSuggestionsFromCurrentContext() {
 		return
 	}
 	exclude := c.inputBox.AutocompleteItemsToExclude()
-	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext, "exclude", exclude)
+	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext)
 	c.fzfSelect.Show(c.inputBox.Value(), currentContext, exclude)
 }
 

@@ -89,6 +89,8 @@ type Styles struct {
 	}
 	Autocomplete struct {
 		PopupStyle    lipgloss.Style
+		HelpStyle     lipgloss.Style
+		Pointer       lipgloss.Style
 		ItemStyle     lipgloss.Style
 		SelectedStyle lipgloss.Style
 	}
@@ -258,6 +260,12 @@ func InitStyles(theme theme.Theme) Styles {
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(theme.SecondaryBorder).
 		Foreground(theme.PrimaryText)
+	s.Autocomplete.HelpStyle = lipgloss.NewStyle().
+		Padding(0, 1).
+		Border(lipgloss.NormalBorder(), true, false, false, false).
+		BorderTopForeground(theme.FaintBorder)
+	s.Autocomplete.Pointer = lipgloss.NewStyle().
+		Foreground(theme.SuccessText)
 
 	s.Autocomplete.ItemStyle = lipgloss.NewStyle().
 		PaddingRight(1)
