@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dlvhdr/gh-dash/v4/internal/data"
@@ -71,6 +72,10 @@ func (src *SearchQuerySource) Suggestions(input string, cursorPos tea.Position) 
 	wordInfo := ExtractWordAtCursor(input, cursorPos)
 	if _, ok := authorPrefix(wordInfo); ok {
 		suggestions := make([]Suggestion, 0)
+		suggestions = append(suggestions, Suggestion{
+			Value:  "@me",
+			Detail: "Signed-in user",
+		})
 		for _, user := range src.Users {
 			if user.Login != "" {
 				suggestions = append(suggestions, Suggestion{Value: user.Login, Detail: user.Name})
@@ -114,6 +119,7 @@ func (*SearchQuerySource) ItemsToExclude(input string, cursorPos tea.Position) [
 }
 
 func (src *SearchQuerySource) LoadSuggestions(ctx LoaderContext) error {
+	time.Sleep(time.Second * 5)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		users, err := data.FetchRepoUsers(ctx.RepoOwner, ctx.RepoName)

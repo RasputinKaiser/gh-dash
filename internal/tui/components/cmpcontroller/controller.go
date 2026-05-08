@@ -100,6 +100,22 @@ func (c *Controller) SetValue(value string) {
 	c.inputBox.SetValue(value)
 }
 
+func (c *Controller) SelectStyles() context.SelectStyles {
+	return c.fzfSelect.Styles()
+}
+
+func (c *Controller) SetSelectStyles(styles context.SelectStyles) {
+	c.fzfSelect.SetStyles(styles)
+}
+
+func (c *Controller) InputStyles() inputbox.Styles {
+	return c.inputBox.Styles()
+}
+
+func (c *Controller) SetInputStyles(styles inputbox.Styles) {
+	c.inputBox.SetStyles(styles)
+}
+
 func (c *Controller) Mode() Mode {
 	return c.mode
 }
@@ -156,9 +172,7 @@ func (c *Controller) Exit() {
 }
 
 func (c *Controller) SetAutocompleteSource(src fuzzyselect.Source) {
-	cmp := fuzzyselect.NewModel(c.ctx, src)
-	c.fzfSelect = &cmp
-	c.inputBox.SetAutocomplete(&cmp)
+	c.fzfSelect.Source = src
 }
 
 func (c *Controller) Enter(opts EnterOptions) tea.Cmd {
@@ -256,11 +270,7 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 				if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
 					c.fzfSelect.Hide()
 				} else {
-					c.fzfSelect.Show(
-						c.inputBox.Value(),
-						currentContext,
-						c.inputBox.AutocompleteItemsToExclude(),
-					)
+					c.fzfSelect.Show()
 				}
 			}
 		}
@@ -268,10 +278,16 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 		return tea.Batch(cmds...), true
 	}
 
-	switch msg.(type) {
+	var acCmd tea.Cmd
+	switch msg := msg.(type) {
 	case spinner.TickMsg, fuzzyselect.ClearFetchStatusMsg:
-		var acCmd tea.Cmd
 		*c.fzfSelect, acCmd = c.fzfSelect.Update(msg)
+		return acCmd, c.Active()
+	case SourceDataFetchedMsg:
+		acCmd = c.fzfSelect.SetFetchSuccess()
+		return acCmd, c.Active()
+	case SourceFetchFailedMsg:
+		acCmd = c.fzfSelect.SetFetchError(msg.Err)
 		return acCmd, c.Active()
 	}
 
@@ -319,28 +335,23 @@ func (c *Controller) resetAutocompleteState() {
 	c.fzfSelect.Hide()
 }
 
-func (c Controller) showSuggestionsFromCurrentContext() {
-	if !c.usesAutocomplete() {
-		return
-	}
-
-	currentContext := c.inputBox.CurrentAutocompleteContext()
-	if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
-		c.fzfSelect.Hide()
-		return
-	}
-	exclude := c.inputBox.AutocompleteItemsToExclude()
-	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext)
-	c.fzfSelect.Show(c.inputBox.Value(), currentContext, exclude)
-}
+// func (c Controller) showSuggestionsFromCurrentContext() {
+// 	if !c.usesAutocomplete() {
+// 		return
+// 	}
+//
+// 	currentContext := c.inputBox.CurrentAutocompleteContext()
+// 	if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
+// 		c.fzfSelect.Hide()
+// 		return
+// 	}
+// 	exclude := c.inputBox.AutocompleteItemsToExclude()
+// 	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext)
+// 	c.fzfSelect.Show(c.inputBox.Value(), currentContext, exclude)
+// }
 
 func (c Controller) usesAutocomplete() bool {
-	switch c.mode {
-	case ModeComment, ModeApprove, ModeAssign, ModeLabel, ModeSearch:
-		return true
-	default:
-		return false
-	}
+	return c.mode != ModeNone
 }
 
 func (c Controller) loadSuggestions(showLoading bool) tea.Cmd {

@@ -19,6 +19,7 @@ type Source interface {
 	// it starts and ends.
 	// This helps with knowing how to autocomplete the current word.
 	ExtractContext(input string, cursorPos tea.Position) Context
+	// TODO: use Inserter and remove it from Source
 	InsertSuggestion(
 		input string,
 		suggestion string,

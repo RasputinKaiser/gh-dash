@@ -37,6 +37,13 @@ func (s suggestionList) String(i int) string {
 
 type FetchState int
 
+const (
+	FetchStateIdle FetchState = iota
+	FetchStateLoading
+	FetchStateSuccess
+	FetchStateError
+)
+
 func (s suggestionList) Len() int {
 	return len(s.items)
 }
@@ -79,13 +86,6 @@ func (km keyMap) FullHelp() [][]key.Binding {
 	}
 }
 
-const (
-	FetchStateIdle FetchState = iota
-	FetchStateLoading
-	FetchStateSuccess
-	FetchStateError
-)
-
 // ClearFetchStatusMsg is sent to clear the fetch status after a delay
 type ClearFetchStatusMsg struct{}
 
@@ -105,6 +105,7 @@ func NewFetchSuggestionsRequestedCmd(force bool) tea.Cmd {
 
 type Model struct {
 	ctx        *context.ProgramContext
+	styles     context.SelectStyles
 	help       help.Model
 	filtered   []Suggestion
 	selected   int
@@ -117,8 +118,7 @@ type Model struct {
 	// whether the user explicitly hid the suggestions; when true
 	// Show() will not re-open the popup automatically until Unsuppress()
 	hiddenByUser bool
-
-	Source Source
+	Source       Source
 }
 
 func NewModel(ctx *context.ProgramContext, src Source) Model {
@@ -132,6 +132,7 @@ func NewModel(ctx *context.ProgramContext, src Source) Model {
 	return Model{
 		ctx:        ctx,
 		help:       h,
+		styles:     ctx.Styles.Select,
 		visible:    false,
 		selected:   0,
 		maxVisible: 4,
@@ -142,14 +143,14 @@ func NewModel(ctx *context.ProgramContext, src Source) Model {
 	}
 }
 
-func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
+func (m *Model) Filter(input string, cmpCtx Context, excludeItems []string) {
 	excludeMap := make(map[string]bool)
 	for _, item := range excludeItems {
 		excludeMap[strings.ToLower(strings.TrimSpace(item))] = true
 	}
 
 	suggestions := m.Source.Suggestions(input, cmpCtx.Start)
-	log.Debug("autocomplete.Show", "ctx", cmpCtx, "len(suggestions)", len(suggestions))
+	log.Debug("fuzzyselect.Filter suggestions", "ctx", cmpCtx, "len(suggestions)", len(suggestions))
 
 	// Filter excluded items first
 	filteredSuggestions := make(
@@ -168,15 +169,13 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 		if len(m.filtered) > m.maxVisible {
 			m.filtered = m.filtered[:m.maxVisible]
 		}
-		m.selected = 0
-		// respect suppression: don't auto-show if suppressed
-		m.UpdateVisible()
 		return
 	}
 
 	// Use fuzzy.FindFrom with suggestionList as Source
 	list := suggestionList{items: filteredSuggestions}
 	matches := fuzzy.FindFrom(cmpCtx.Content, list)
+	log.Debug("fuzzyselect.Filter matches", "ctx", cmpCtx, "len(matches)", len(matches))
 
 	// Collect matched items up to maxResults
 	m.filtered = make([]Suggestion, 0, m.maxVisible)
@@ -186,9 +185,10 @@ func (m *Model) Show(input string, cmpCtx Context, excludeItems []string) {
 		}
 		m.filtered = append(m.filtered, filteredSuggestions[match.Index])
 	}
+}
 
+func (m *Model) Show() {
 	m.selected = 0
-	// respect suppression: don't auto-show if suppressed
 	m.UpdateVisible()
 }
 
@@ -266,7 +266,7 @@ func (m *Model) SetWidth(width int) {
 }
 
 func (m *Model) View() string {
-	if !m.visible || len(m.filtered) == 0 {
+	if !m.visible {
 		return ""
 	}
 
@@ -278,9 +278,8 @@ func (m *Model) View() string {
 
 	var b strings.Builder
 
-	popupStyle := m.ctx.Styles.Autocomplete.PopupStyle
-	helpStyle := m.ctx.Styles.Autocomplete.HelpStyle.Width(m.width)
-	selectedPrefix := m.ctx.Styles.Autocomplete.Pointer.Render(constants.SelectionIcon + " ")
+	helpStyle := m.styles.HelpStyle.Width(m.width)
+	selectedPrefix := m.styles.Pointer.Render(constants.SelectionIcon + " ")
 	normalPrefix := "  "
 	valueColStyle := lipgloss.NewStyle().Bold(true).Foreground(m.ctx.Theme.PrimaryText)
 	detailColStyle := lipgloss.NewStyle().Foreground(m.ctx.Theme.FaintText)
@@ -314,10 +313,10 @@ func (m *Model) View() string {
 		if i < numVisible && i == m.selected {
 			char := selectedPrefix
 			row = utils.RemoveLastReset(
-				char + m.ctx.Styles.Autocomplete.SelectedStyle.Render(rowText),
+				char + m.styles.SelectedStyle.Render(rowText),
 			)
 		} else {
-			row = m.ctx.Styles.Autocomplete.ItemStyle.Render(normalPrefix + rowText)
+			row = m.styles.ItemStyle.Render(normalPrefix + rowText)
 		}
 
 		rows = append(rows, row)
@@ -327,9 +326,13 @@ func (m *Model) View() string {
 		)
 	}
 
-	rows[m.selected] = selectedBgStyle.Width(maxRowWidth).
-		Render(rows[m.selected])
-	b.WriteString(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	if m.selected < len(rows) {
+		rows[m.selected] = selectedBgStyle.Width(maxRowWidth).
+			Render(rows[m.selected])
+	}
+	if len(rows) > 0 {
+		b.WriteString(lipgloss.JoinVertical(lipgloss.Left, rows...))
+	}
 
 	var statusView string
 	switch m.fetchState {
@@ -339,11 +342,11 @@ func (m *Model) View() string {
 		)
 	case FetchStateSuccess:
 		statusView = m.ctx.Styles.Common.SuccessGlyph + m.ctx.Styles.Common.FaintTextStyle.Render(
-			" Suggestions loaded",
+			" suggestions loaded",
 		)
 	case FetchStateError:
 		errMsg := m.ctx.Styles.Common.FailureGlyph + m.ctx.Styles.Common.FaintTextStyle.Render(
-			" Failed to fetch suggestions",
+			" failed to fetch suggestions",
 		)
 		if m.fetchError != nil {
 			errMsg = m.fetchError.Error()
@@ -352,13 +355,18 @@ func (m *Model) View() string {
 	}
 
 	parts := make([]string, 0)
-	parts = append(parts, b.String())
+	if filteredRows := b.String(); filteredRows != "" {
+		parts = append(parts, filteredRows)
+	} else if m.fetchState == FetchStateSuccess || m.fetchState == FetchStateIdle {
+		parts = append(parts, m.styles.NoResults.Render("no results"+constants.Ellipsis))
+	}
 	if statusView != "" {
-		parts = append(parts, statusView)
+		parts = append(parts, m.styles.Status.Render(statusView))
 	}
 	parts = append(parts, helpStyle.Render(m.help.View(keyMap{})))
 
-	return popupStyle.Render(
+	log.Debug("whyyy", "bg", m.styles.PopupStyle.GetBackground())
+	return m.styles.PopupStyle.Render(
 		lipgloss.JoinVertical(
 			lipgloss.Left,
 			parts...,
@@ -366,15 +374,18 @@ func (m *Model) View() string {
 	)
 }
 
+func (m *Model) Styles() context.SelectStyles {
+	return m.styles
+}
+
+func (m *Model) SetStyles(styles context.SelectStyles) {
+	m.styles = styles
+}
+
 func (m *Model) SetFetchLoading() tea.Cmd {
 	m.fetchState = FetchStateLoading
 	m.fetchError = nil
 
-	placeholders := make([]Suggestion, 0, m.maxVisible)
-	for i := 0; i < m.maxVisible; i++ {
-		placeholders = append(placeholders, Suggestion{})
-	}
-	m.filtered = placeholders
 	m.selected = 0
 
 	m.UpdateVisible()
@@ -404,8 +415,8 @@ func (m *Model) clearFetchStatus() tea.Cmd {
 func (m *Model) UpdateVisible() {
 	if m.hiddenByUser {
 		m.visible = false
-	} else {
-		m.visible = len(m.filtered) > 0
+	} else if m.fetchState == FetchStateLoading {
+		m.visible = true
 	}
 }
 

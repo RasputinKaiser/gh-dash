@@ -57,6 +57,11 @@ func NewModel(ctx *context.ProgramContext, opts SearchOptions) Model {
 		ctx,
 		inputbox.ModelOpts{TextInput: &ti},
 	)
+	selectStyles := ctx.Styles.Select
+	selectStyles.PopupStyle = ctx.Styles.Select.PopupStyle.BorderTop(false).BorderForeground(
+		ctx.Styles.Colors.OpenIssue,
+	)
+	ctl.SetSelectStyles(selectStyles)
 
 	m := Model{
 		ctx:          ctx,
@@ -76,6 +81,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 func (m Model) View(ctx *context.ProgramContext) string {
 	s := m.ctx.Styles.Search.Root
+	if cmp := m.cmpctl.ViewCompletions(); cmp != "" {
+		b := lipgloss.RoundedBorder()
+		b.BottomLeft = lipgloss.RoundedBorder().MiddleLeft
+		b.BottomRight = lipgloss.RoundedBorder().MiddleRight
+		s = s.Border(b, true)
+	}
 	if m.cmpctl.Focused() {
 		s = s.BorderForeground(m.ctx.Styles.Colors.OpenIssue)
 	}
@@ -115,7 +126,7 @@ func (m *Model) Focus() tea.Cmd {
 		Mode:                             cmpcontroller.ModeSearch,
 		Prompt:                           "",
 		Repo:                             repo,
-		EnterFetch:                       cmpcontroller.FetchSilent,
+		EnterFetch:                       cmpcontroller.FetchWithLoading,
 		ConfirmDiscardOnCancel:           false,
 		HideAutocompleteWhenContextEmpty: true,
 		InitialValue:                     m.cmpctl.Value(),

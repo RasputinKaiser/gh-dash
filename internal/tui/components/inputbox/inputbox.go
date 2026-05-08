@@ -74,6 +74,11 @@ type ModelOpts struct {
 	TextInput *textinput.Model
 }
 
+type Styles struct {
+	TextArea  textarea.Styles
+	TextInput textinput.Styles
+}
+
 func NewModel(ctx *context.ProgramContext, opts ModelOpts) Model {
 	if opts.TextArea != nil {
 		opts.TextArea.Focus()
@@ -90,6 +95,26 @@ func NewModel(ctx *context.ProgramContext, opts ModelOpts) Model {
 		textInput: opts.TextInput,
 		inputHelp: h,
 		prompt:    "",
+	}
+}
+
+func (m *Model) Styles() Styles {
+	s := Styles{}
+	if m.textArea != nil {
+		s.TextArea = m.textArea.Styles()
+	}
+	if m.textInput != nil {
+		s.TextInput = m.textInput.Styles()
+	}
+	return s
+}
+
+func (m *Model) SetStyles(styles Styles) {
+	if m.textArea != nil {
+		m.textArea.SetStyles(styles.TextArea)
+	}
+	if m.textInput != nil {
+		m.textInput.SetStyles(styles.TextInput)
 	}
 }
 
@@ -125,7 +150,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 			m.cmp.Unsuppress()
 			currentContext := m.CurrentAutocompleteContext()
-			m.cmp.Show(m.Value(), currentContext, m.AutocompleteItemsToExclude())
+			m.cmp.Filter(m.Value(), currentContext, m.AutocompleteItemsToExclude())
+			m.cmp.Show()
 			return m, nil
 		}
 
@@ -155,14 +181,27 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 					// Refresh cmp to exclude the newly-added item
 					if m.AutocompleteItemsToExclude() != nil {
 						newContext := m.CurrentAutocompleteContext()
-						m.cmp.Show(m.Value(), newContext, m.AutocompleteItemsToExclude())
+						m.cmp.Filter(m.Value(), newContext, m.AutocompleteItemsToExclude())
+						m.cmp.Show()
 					}
 				}
 				return m, nil
+			default:
+				cmd := m.updateInput(msg)
+				m.cmp.Filter(
+					m.Value(),
+					m.CurrentAutocompleteContext(),
+					m.AutocompleteItemsToExclude(),
+				)
+				return m, cmd
 			}
 		}
 	}
+	cmd := m.updateInput(msg)
+	return m, cmd
+}
 
+func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	if m.textArea != nil {
 		ta, taCmd := m.textArea.Update(msg)
@@ -174,7 +213,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.textInput = &ti
 		cmd = tiCmd
 	}
-	return m, cmd
+	return cmd
 }
 
 func (m Model) View() string {
