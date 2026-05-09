@@ -2,6 +2,7 @@ package inputbox
 
 import (
 	"fmt"
+	"strings"
 
 	"charm.land/bubbles/v2/help"
 	"charm.land/bubbles/v2/key"
@@ -9,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"charm.land/log/v2"
 
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/components/fuzzyselect"
 	"github.com/dlvhdr/gh-dash/v4/internal/tui/context"
@@ -22,7 +24,7 @@ type Model struct {
 	textInput *textinput.Model
 	inputHelp help.Model
 	prompt    string
-	cmp       *fuzzyselect.Model
+	fzfSelect *fuzzyselect.Model
 }
 
 var inputKeys = []key.Binding{
@@ -118,59 +120,60 @@ func (m *Model) SetStyles(styles Styles) {
 	}
 }
 
-func (m *Model) SetAutocomplete(cmp *fuzzyselect.Model) {
-	m.cmp = cmp
+func (m *Model) SetAutocomplete(fzfSelect *fuzzyselect.Model) {
+	m.fzfSelect = fzfSelect
 }
 
 func (m Model) CurrentAutocompleteContext() fuzzyselect.Context {
-	if m.cmp.Source == nil {
+	if m.fzfSelect.Source == nil {
 		return fuzzyselect.Context{}
 	}
 
-	return m.cmp.Source.ExtractContext(m.Value(), m.GetAbsoluteCursorPosition())
+	return m.fzfSelect.Source.ExtractContext(m.Value(), m.GetAbsoluteCursorPosition())
 }
 
 func (m Model) AutocompleteItemsToExclude() []string {
-	if m.cmp.Source == nil {
+	if m.fzfSelect.Source == nil {
 		return nil
 	}
 
-	return m.cmp.Source.ItemsToExclude(m.Value(), m.GetAbsoluteCursorPosition())
+	return m.fzfSelect.Source.ItemsToExclude(m.Value(), m.GetAbsoluteCursorPosition())
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		// Allow toggling suggestions at any time
-		if m.cmp != nil && key.Matches(msg, fuzzyselect.ToggleSuggestions) {
-			if m.cmp.IsVisible() {
-				m.cmp.Suppress()
+		if m.fzfSelect != nil && key.Matches(msg, fuzzyselect.ToggleSuggestions) {
+			if m.fzfSelect.IsVisible() {
+				m.fzfSelect.Suppress()
 				return m, nil
 			}
 
-			m.cmp.Unsuppress()
+			m.fzfSelect.Unsuppress()
 			currentContext := m.CurrentAutocompleteContext()
-			m.cmp.Filter(m.Value(), currentContext, m.AutocompleteItemsToExclude())
-			m.cmp.Show()
+			m.fzfSelect.Filter(m.Value(), currentContext, m.AutocompleteItemsToExclude())
+			m.fzfSelect.Show()
 			return m, nil
 		}
 
 		// Allow navigation/selection even if the popup is hidden (as long as there are filtered results)
-		if m.cmp != nil &&
-			(m.cmp.IsVisible() || m.cmp.HasSuggestions()) {
+		if m.fzfSelect != nil &&
+			(m.fzfSelect.IsVisible() || m.fzfSelect.HasSuggestions()) {
 			switch {
 			case key.Matches(msg, fuzzyselect.PrevKey):
-				m.cmp.Prev()
+				m.fzfSelect.Prev()
 				return m, nil
 			case key.Matches(msg, fuzzyselect.NextKey):
-				m.cmp.Next()
+				m.fzfSelect.Next()
 				return m, nil
-			case m.cmp.Selected() != "" && key.Matches(msg, fuzzyselect.SelectKey):
-				selected := m.cmp.Selected()
-				if selected != "" && m.cmp.Source != nil {
+			case m.fzfSelect.Selected() != "" && key.Matches(msg, fuzzyselect.SelectKey):
+				selected := m.fzfSelect.Selected()
+				if selected != "" && m.fzfSelect.Source != nil {
 					currentValue := m.Value()
+					log.Debug("before insert", "currentValue", currentValue)
 					currentContext := m.CurrentAutocompleteContext()
-					newValue, newCursorPos := m.cmp.Source.InsertSuggestion(
+					newValue, newCursorPos := m.fzfSelect.Source.InsertSuggestion(
 						currentValue,
 						selected,
 						currentContext.Start,
@@ -181,14 +184,14 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 					// Refresh cmp to exclude the newly-added item
 					if m.AutocompleteItemsToExclude() != nil {
 						newContext := m.CurrentAutocompleteContext()
-						m.cmp.Filter(m.Value(), newContext, m.AutocompleteItemsToExclude())
-						m.cmp.Show()
+						m.fzfSelect.Filter(m.Value(), newContext, m.AutocompleteItemsToExclude())
+						m.fzfSelect.Show()
 					}
 				}
 				return m, nil
 			default:
 				cmd := m.updateInput(msg)
-				m.cmp.Filter(
+				m.fzfSelect.Filter(
 					m.Value(),
 					m.CurrentAutocompleteContext(),
 					m.AutocompleteItemsToExclude(),
@@ -238,11 +241,11 @@ func (m Model) View() string {
 }
 
 func (m Model) ViewCompletions() string {
-	if m.cmp == nil || !m.cmp.IsVisible() {
+	if m.fzfSelect == nil || !m.fzfSelect.IsVisible() {
 		return ""
 	}
 
-	return m.cmp.View()
+	return m.fzfSelect.View()
 }
 
 func (m *Model) Value() string {
@@ -258,6 +261,14 @@ func (m *Model) SetValue(s string) {
 		return
 	}
 	m.textArea.SetValue(s)
+}
+
+func (m *Model) Lines() []string {
+	if m.textInput != nil {
+		return []string{m.textInput.Value()}
+	}
+	v := m.textArea.Value()
+	return strings.Split(v, "\n")
 }
 
 func (m *Model) SetCursorColumn(col int) {
@@ -340,8 +351,8 @@ func (m *Model) GetAbsoluteCursorPosition() tea.Position {
 	if m.textInput != nil {
 		return tea.Position{X: m.textInput.Position(), Y: 0}
 	}
-	line := m.textArea.Line()
 	col := m.textArea.Column()
+	line := m.textArea.Line()
 	return tea.Position{X: col, Y: line}
 }
 

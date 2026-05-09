@@ -51,10 +51,12 @@ func NewModel(ctx *context.ProgramContext) Model {
 	)
 
 	ta := inputbox.DefaultTextArea(ctx)
+	cmp := cmpcontroller.New(ctx, inputbox.ModelOpts{TextArea: &ta})
+
 	return Model{
 		pr:       nil,
 		carousel: c,
-		editor:   cmpcontroller.New(ctx, inputbox.ModelOpts{TextArea: &ta}),
+		editor:   cmp,
 	}
 }
 
@@ -212,7 +214,6 @@ func (m *Model) ViewCompletions() string {
 	if !m.hasData() {
 		return ""
 	}
-
 	return m.editor.ViewCompletions()
 }
 
@@ -608,6 +609,8 @@ func (m *Model) UpdateProgramContext(ctx *context.ProgramContext) {
 			Selected: lipgloss.NewStyle().Padding(0, 1).Bold(true),
 		},
 	)
+
+	m.editor.SetSelectStyles(ctx.Styles.Select)
 }
 
 func (m *Model) SetIsCommenting(isCommenting bool) tea.Cmd {
@@ -622,7 +625,7 @@ func (m *Model) SetIsCommenting(isCommenting bool) tea.Cmd {
 		return nil
 	}
 
-	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{})
+	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
 	cmd := m.editor.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeComment,
 		Prompt:                           constants.CommentPrompt,
@@ -688,7 +691,7 @@ func (m *Model) SetIsAssigning(isAssigning bool) tea.Cmd {
 		initialValue = m.ctx.User
 	}
 
-	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithoutAtSymbol: true})
+	m.editor.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: false})
 	cmd := m.editor.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeAssign,
 		Prompt:                           constants.AssignPrompt,
@@ -697,6 +700,7 @@ func (m *Model) SetIsAssigning(isAssigning bool) tea.Cmd {
 		EnterFetch:                       cmpcontroller.FetchSilent,
 		HideAutocompleteWhenContextEmpty: false,
 	})
+	m.editor.ShowCompletions()
 	return cmd
 }
 
@@ -802,6 +806,7 @@ func (m *Model) SetIsLabeling(isLabeling bool) tea.Cmd {
 		HideAutocompleteWhenContextEmpty: false,
 		ConfirmDiscardOnCancel:           false,
 	})
+	m.editor.ShowCompletions()
 	return cmd
 }
 

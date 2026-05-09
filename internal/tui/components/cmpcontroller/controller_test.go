@@ -3,6 +3,7 @@ package cmpcontroller
 import (
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/dlvhdr/gh-dash/v4/internal/config"
@@ -54,7 +55,7 @@ var emptyCtx = fuzzyselect.Context{}
 func TestEnterCommentModeResetsAutocompleteState(t *testing.T) {
 	data.ClearUserCache()
 	c := newTestController(t)
-	c.fzfSelect.Source = &fuzzyselect.ListSource{Options: suggestions("bug", "feature")}
+	c.SetAutocompleteSource(&fuzzyselect.ListSource{Options: suggestions("bug", "feature")})
 	c.fzfSelect.Filter("bug", emptyCtx, nil)
 	require.True(t, c.fzfSelect.HasSuggestions())
 
@@ -74,7 +75,7 @@ func TestEnterCommentModeResetsAutocompleteState(t *testing.T) {
 func TestEnterAssignModeResetsAutocompleteState(t *testing.T) {
 	data.ClearUserCache()
 	c := newTestController(t)
-	c.fzfSelect.Source = &fuzzyselect.ListSource{Options: suggestions("bug", "feature")}
+	c.SetAutocompleteSource(&fuzzyselect.ListSource{Options: suggestions("bug", "feature")})
 	c.fzfSelect.Filter("bug", emptyCtx, nil)
 	c.fzfSelect.Show()
 	require.True(t, c.fzfSelect.HasSuggestions())
@@ -95,7 +96,7 @@ func TestEnterLabelModePrepopulatesCurrentLabels(t *testing.T) {
 	data.ClearLabelCache()
 	c := newTestController(t)
 
-	c.fzfSelect.Source = &fuzzyselect.ListSource{Options: suggestions("bug", "docs")}
+	c.SetAutocompleteSource(&fuzzyselect.ListSource{Options: suggestions("bug", "docs")})
 	c.Enter(EnterOptions{
 		Mode:                             ModeLabel,
 		Prompt:                           "label",
@@ -108,9 +109,9 @@ func TestEnterLabelModePrepopulatesCurrentLabels(t *testing.T) {
 	require.Equal(t, "bug, docs, ", c.inputBox.Value())
 }
 
-func TestRepoUsersFetchedUpdatesControllerState(t *testing.T) {
+func TestRepoUsersFetchedStartsFiltering(t *testing.T) {
 	c := newTestController(t)
-	c.fzfSelect.Source = &fuzzyselect.UserMentionSource{WithoutAtSymbol: true}
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: false})
 	c.Enter(EnterOptions{
 		Mode:                             ModeAssign,
 		Prompt:                           "assign",
@@ -119,291 +120,239 @@ func TestRepoUsersFetchedUpdatesControllerState(t *testing.T) {
 		HideAutocompleteWhenContextEmpty: false,
 	})
 
+	c.fzfSelect.Source.(*fuzzyselect.UserMentionSource).Users = []data.User{{Login: "alice"}}
+
 	_, handled := c.Update(
-		RepoUsersFetchedMsg{Users: []data.User{{Login: "alice", Name: "Alice"}}},
+		SourceDataFetchedMsg{},
 	)
 	require.True(t, handled)
-	require.Len(t, c.repoUsers, 1)
-	require.Equal(t, "alice", c.repoUsers[0].Login)
+	suggestions := c.fzfSelect.Source.Suggestions("", tea.Position{X: 0, Y: 0})
+	require.Len(t, suggestions, 1)
+	require.Equal(t, "alice", suggestions[0].Value)
+}
+
+func TestRepoLabelsFetchedStartsFiltering(t *testing.T) {
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.LabelSource{})
+	c.Enter(EnterOptions{
+		Mode:                             ModeLabel,
+		Prompt:                           "labels",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		HideAutocompleteWhenContextEmpty: false,
+	})
+
+	c.fzfSelect.Source.(*fuzzyselect.LabelSource).Labels = []data.Label{{Name: "low-pri"}}
+
+	_, handled := c.Update(
+		SourceDataFetchedMsg{},
+	)
+	require.True(t, handled)
+	suggestions := c.fzfSelect.Source.Suggestions("", tea.Position{X: 0, Y: 0})
+	require.Len(t, suggestions, 1)
+	require.Equal(t, "low-pri", suggestions[0].Value)
+}
+
+func TestEnterSilentFetchReturnsCommand(t *testing.T) {
+	data.ClearUserCache()
+	c := newTestController(t)
+
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{})
+	cmd := c.Enter(EnterOptions{
+		Mode:                             ModeAssign,
+		Prompt:                           "assign",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchSilent,
+		HideAutocompleteWhenContextEmpty: false,
+	})
+
+	require.NotNil(t, cmd)
+}
+
+func TestCommentModeHidesPopupWhenMentionContextDisappears(t *testing.T) {
+	data.ClearUserCache()
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeComment,
+		Prompt:                           "comment",
+		InitialValue:                     "@ali",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		ConfirmDiscardOnCancel:           true,
+		HideAutocompleteWhenContextEmpty: true,
+	})
+
+	c.fzfSelect.Source.(*fuzzyselect.UserMentionSource).Users = []data.User{{Login: "alice"}}
+	c.Update(SourceDataFetchedMsg{})
+	c.ShowCompletions()
+	require.True(t, c.fzfSelect.IsVisible())
+
+	c.fzfSelect.Hide()
+	c.inputBox.SetValue("done")
+	c.Filter()
+
+	// should be a no op since we set `HideAutocompleteWhenContextEmpty` to true
+	c.ShowCompletions()
+	require.False(t, c.fzfSelect.IsVisible())
+}
+
+func TestCommentModeShowsPopupAtMention(t *testing.T) {
+	data.ClearUserCache()
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeComment,
+		Prompt:                           "comment",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		ConfirmDiscardOnCancel:           true,
+		HideAutocompleteWhenContextEmpty: true,
+	})
+	c.fzfSelect.Source.(*fuzzyselect.UserMentionSource).Users = []data.User{{Login: "alice"}}
+	c.Update(SourceDataFetchedMsg{})
+
+	_, handled := c.Update(tea.KeyPressMsg{Text: "@"})
+	require.True(t, handled)
 	require.True(t, c.fzfSelect.IsVisible())
 }
 
-//
-// func TestRepoLabelsFetchedUpdatesControllerState(t *testing.T) {
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeLabel,
-// 		Prompt:                           "label",
-// 		InitialValue:                     "bu",
-// 		Source:                           fuzzyselect.LabelSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionLabels,
-// 		EnterFetch:                       FetchNone,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-//
-// 	_, handled := c.Update(
-// 		RepoLabelsFetchedMsg{Labels: []data.Label{{Name: "bug", Description: "Bug"}}},
-// 	)
-// 	require.True(t, handled)
-// 	require.Len(t, c.repoLabels, 1)
-// 	require.Equal(t, "bug", c.repoLabels[0].Name)
-// 	require.True(t, c.fzfSelect.IsVisible())
-// }
-//
-// func TestEnterSilentFetchReturnsCommand(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-//
-// 	cmd := c.Enter(EnterOptions{
-// 		Mode:                             ModeAssign,
-// 		Prompt:                           "assign",
-// 		Source:                           fuzzyselect.WhitespaceSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchSilent,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-//
-// 	require.NotNil(t, cmd)
-// }
-//
-// func TestForceRefreshClearsRelevantCache(t *testing.T) {
-// 	data.ClearLabelCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeLabel,
-// 		Prompt:                           "label",
-// 		Source:                           &fuzzyselect.LabelSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionLabels,
-// 		EnterFetch:                       FetchNone,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-//
-// 	cmd, handled := c.Update(fuzzyselect.FetchSuggestionsRequestedMsg{Force: true})
-// 	require.True(t, handled)
-// 	require.NotNil(t, cmd)
-// }
-//
-// func TestCommentModeHidesPopupWhenMentionContextDisappears(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeComment,
-// 		Prompt:                           "comment",
-// 		InitialValue:                     "@ali",
-// 		Source:                           fuzzyselect.UserMentionSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: true,
-// 	})
-// 	c.fzfSelect.SetSuggestions(suggestions("alice"))
-// 	c.showSuggestionsFromCurrentContext()
-// 	require.True(t, c.fzfSelect.IsVisible())
-//
-// 	c.inputBox.SetValue("done")
-// 	c.showSuggestionsFromCurrentContext()
-// 	require.False(t, c.fzfSelect.IsVisible())
-// }
-//
-// func TestCommentModeHidesPopupWhenMentionContextDisappearsWhitespace(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeComment,
-// 		Prompt:                           "comment",
-// 		InitialValue:                     "@ali ",
-// 		Source:                           fuzzyselect.UserMentionSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: true,
-// 	})
-// 	c.fzfSelect.SetSuggestions(suggestions("alice"))
-// 	c.Update(c.inputBox.Focus())
-// 	c.inputBox.CursorEnd()
-// 	c.showSuggestionsFromCurrentContext()
-// 	require.False(t, c.fzfSelect.IsVisible())
-// }
-//
-// func TestCommentModeShowsPopupForBareAtMention(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeComment,
-// 		Prompt:                           "comment",
-// 		Source:                           fuzzyselect.UserMentionSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: true,
-// 	})
-// 	c.fzfSelect.SetSuggestions(suggestions("alice"))
-//
-// 	_, handled := c.Update(tea.KeyPressMsg{Text: "@"})
-// 	require.True(t, handled)
-// 	require.True(t, c.fzfSelect.IsVisible())
-// }
-//
-// func TestAssignModeShowsPopupForEmptyContext(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeAssign,
-// 		Prompt:                           "assign",
-// 		InitialValue:                     "",
-// 		Source:                           fuzzyselect.WhitespaceSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-// 	c.fzfSelect.SetSuggestions(suggestions("alice"))
-// 	c.showSuggestionsFromCurrentContext()
-//
-// 	require.True(t, c.fzfSelect.IsVisible())
-// }
-//
-// func TestEscapeInCommentModeShowsDiscardPrompt(t *testing.T) {
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeComment,
-// 		Prompt:                           "comment",
-// 		Source:                           fuzzyselect.UserMentionSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: true,
-// 	})
-//
-// 	_, handled := c.Update(tea.KeyPressMsg{Text: "esc"})
-// 	require.True(t, handled)
-// 	require.True(t, c.showConfirmCancel)
-// }
-//
-// func TestConfirmDiscardExitsMode(t *testing.T) {
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeApprove,
-// 		Prompt:                           "approve",
-// 		Source:                           fuzzyselect.WhitespaceSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-//
-// 	c.showConfirmCancel = true
-// 	_, handled := c.Update(tea.KeyPressMsg{Text: "y"})
-// 	require.True(t, handled)
-// }
-//
-// func TestRejectDiscardRestoresPrompt(t *testing.T) {
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeComment,
-// 		Prompt:                           "comment",
-// 		Source:                           fuzzyselect.UserMentionSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: true,
-// 	})
-//
-// 	c.showConfirmCancel = true
-// 	_, handled := c.Update(tea.KeyPressMsg{Text: "n"})
-// 	require.True(t, handled)
-// 	require.False(t, c.showConfirmCancel)
-// }
-//
-// func TestCtrlDReturnsSubmit(t *testing.T) {
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeAssign,
-// 		Prompt:                           "assign",
-// 		InitialValue:                     "alice bob",
-// 		Source:                           fuzzyselect.WhitespaceSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-//
-// 	_, handled := c.Update(tea.KeyPressMsg{Text: "ctrl+d"})
-// 	require.True(t, handled)
-// 	require.Equal(t, ModeAssign, c.Mode())
-// 	require.Equal(t, "alice bob", c.Value())
-// }
-//
-// func TestUnassignModeDoesNotUseAutocomplete(t *testing.T) {
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:         ModeUnassign,
-// 		Prompt:       "unassign",
-// 		InitialValue: "alice\nbob",
-// 		Repo:         testRepo(),
-// 	})
-//
-// 	require.False(t, c.usesAutocomplete())
-// }
-//
-// func TestPasteInCommentMode(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeComment,
-// 		Prompt:                           "comment",
-// 		Source:                           fuzzyselect.UserMentionSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		ConfirmDiscardOnCancel:           true,
-// 		HideAutocompleteWhenContextEmpty: true,
-// 	})
-//
-// 	msg := tea.PasteMsg{Content: "pasted text"}
-// 	_, handled := c.Update(msg)
-//
-// 	require.True(t, handled)
-// 	require.Contains(t, c.inputBox.Value(), "pasted text",
-// 		"pasted text should appear in the inputbox")
-// }
-//
-// func TestPasteInAssignMode(t *testing.T) {
-// 	data.ClearUserCache()
-// 	c := newTestController(t)
-// 	c.Enter(EnterOptions{
-// 		Mode:                             ModeAssign,
-// 		Prompt:                           "assign",
-// 		Source:                           fuzzyselect.WhitespaceSource{},
-// 		Repo:                             testRepo(),
-// 		SuggestionKind:                   SuggestionUsers,
-// 		EnterFetch:                       FetchNone,
-// 		HideAutocompleteWhenContextEmpty: false,
-// 	})
-//
-// 	msg := tea.PasteMsg{Content: "alice bob"}
-// 	_, handled := c.Update(msg)
-//
-// 	require.True(t, handled)
-// 	require.Contains(t, c.inputBox.Value(), "alice bob",
-// 		"pasted text should appear in the inputbox during assignment")
-// }
-//
-// func TestPasteIgnoredWhenInactive(t *testing.T) {
-// 	c := newTestController(t)
-//
-// 	msg := tea.PasteMsg{Content: "should not appear"}
-// 	_, handled := c.Update(msg)
-//
-// 	require.False(t, handled,
-// 		"paste should not be handled when controller is inactive")
-// }
+func TestAssignModeShowsPopupForEmptyContext(t *testing.T) {
+	data.ClearUserCache()
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: false})
+	c.Enter(EnterOptions{
+		Mode:                             ModeAssign,
+		Prompt:                           "assign",
+		InitialValue:                     "",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		HideAutocompleteWhenContextEmpty: false,
+	})
+	c.fzfSelect.Source.(*fuzzyselect.UserMentionSource).Users = []data.User{{Login: "alice"}}
+	c.Update(SourceDataFetchedMsg{})
+	c.ShowCompletions()
+
+	require.True(t, c.fzfSelect.IsVisible())
+}
+
+func TestEscapeInCommentModeShowsDiscardPrompt(t *testing.T) {
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeComment,
+		Prompt:                           "comment",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		ConfirmDiscardOnCancel:           true,
+		HideAutocompleteWhenContextEmpty: true,
+	})
+
+	_, handled := c.Update(tea.KeyPressMsg{Text: "esc"})
+	require.True(t, handled)
+	require.True(t, c.showConfirmCancel)
+}
+
+func TestConfirmDiscardExitsMode(t *testing.T) {
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeApprove,
+		Prompt:                           "approve",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		ConfirmDiscardOnCancel:           true,
+		HideAutocompleteWhenContextEmpty: false,
+	})
+
+	c.showConfirmCancel = true
+	_, handled := c.Update(tea.KeyPressMsg{Text: "y"})
+	require.True(t, handled)
+}
+
+func TestRejectDiscardRestoresPrompt(t *testing.T) {
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeComment,
+		Prompt:                           "comment",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		ConfirmDiscardOnCancel:           true,
+		HideAutocompleteWhenContextEmpty: true,
+	})
+
+	c.showConfirmCancel = true
+	_, handled := c.Update(tea.KeyPressMsg{Text: "n"})
+	require.True(t, handled)
+	require.False(t, c.showConfirmCancel)
+}
+
+func TestCtrlDReturnsSubmit(t *testing.T) {
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeAssign,
+		Prompt:                           "assign",
+		InitialValue:                     "alice bob",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		HideAutocompleteWhenContextEmpty: false,
+	})
+
+	_, handled := c.Update(tea.KeyPressMsg{Text: "ctrl+d"})
+	require.True(t, handled)
+	require.Equal(t, ModeAssign, c.Mode())
+	require.Equal(t, "alice bob", c.Value())
+}
+
+func TestPasteInCommentMode(t *testing.T) {
+	data.ClearUserCache()
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: true})
+	c.Enter(EnterOptions{
+		Mode:                             ModeComment,
+		Prompt:                           "comment",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		ConfirmDiscardOnCancel:           true,
+		HideAutocompleteWhenContextEmpty: true,
+	})
+
+	msg := tea.PasteMsg{Content: "pasted text"}
+	_, handled := c.Update(msg)
+
+	require.True(t, handled)
+	require.Contains(t, c.inputBox.Value(), "pasted text",
+		"pasted text should appear in the inputbox")
+}
+
+func TestPasteInAssignMode(t *testing.T) {
+	data.ClearUserCache()
+	c := newTestController(t)
+	c.SetAutocompleteSource(&fuzzyselect.UserMentionSource{WithAtSymbol: false})
+	c.Enter(EnterOptions{
+		Mode:                             ModeAssign,
+		Prompt:                           "assign",
+		Repo:                             testRepo(),
+		EnterFetch:                       FetchNone,
+		HideAutocompleteWhenContextEmpty: false,
+	})
+
+	msg := tea.PasteMsg{Content: "alice bob"}
+	_, handled := c.Update(msg)
+
+	require.True(t, handled)
+	require.Contains(t, c.inputBox.Value(), "alice bob",
+		"pasted text should appear in the inputbox during assignment")
+}
+
+func TestPasteIgnoredWhenInactive(t *testing.T) {
+	c := newTestController(t)
+
+	msg := tea.PasteMsg{Content: "should not appear"}
+	_, handled := c.Update(msg)
+
+	require.False(t, handled,
+		"paste should not be handled when controller is inactive")
+}

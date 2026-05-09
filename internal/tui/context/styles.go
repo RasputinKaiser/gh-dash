@@ -262,7 +262,7 @@ func InitStyles(theme theme.Theme) Styles {
 		Foreground(theme.FaintText)
 	s.Select.PopupStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(theme.SecondaryBorder).
+		BorderForeground(s.Colors.OpenIssue).
 		Foreground(theme.PrimaryText)
 	s.Select.HelpStyle = lipgloss.NewStyle().
 		Padding(0, 1).

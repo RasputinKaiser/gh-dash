@@ -74,8 +74,6 @@ type Controller struct {
 	confirmDiscard    bool
 	showConfirmCancel bool
 	hideOnEmpty       bool
-	repoLabels        []data.Label
-	repoUsers         []data.User
 }
 
 func New(ctx *context.ProgramContext, opts inputbox.ModelOpts) Controller {
@@ -265,12 +263,11 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 
 		if c.usesAutocomplete() {
 			currentContext := c.inputBox.CurrentAutocompleteContext()
-			log.Debug("refreshing autocomplete", "ctx", currentContext)
 			if currentContext != previousContext {
 				if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
 					c.fzfSelect.Hide()
 				} else {
-					c.fzfSelect.Show()
+					c.ShowCompletions()
 				}
 			}
 		}
@@ -284,6 +281,7 @@ func (c *Controller) Update(msg tea.Msg) (tea.Cmd, bool) {
 		*c.fzfSelect, acCmd = c.fzfSelect.Update(msg)
 		return acCmd, c.Active()
 	case SourceDataFetchedMsg:
+		c.Filter()
 		acCmd = c.fzfSelect.SetFetchSuccess()
 		return acCmd, c.Active()
 	case SourceFetchFailedMsg:
@@ -318,6 +316,38 @@ func (c *Controller) clearRelevantCache() {
 	}
 }
 
+func (c *Controller) Filter() {
+	currentContext := c.inputBox.CurrentAutocompleteContext()
+	exclude := c.inputBox.AutocompleteItemsToExclude()
+	log.Debug("filtering suggestions", "mode", c.mode, "ctx", currentContext)
+	c.fzfSelect.Filter(c.inputBox.Value(), currentContext, exclude)
+}
+
+func (c *Controller) ShowCompletions() {
+	inputValue := c.inputBox.Value()
+	ctx := c.fzfSelect.Source.ExtractContext(
+		inputValue,
+		c.inputBox.GetAbsoluteCursorPosition(),
+	)
+
+	if c.hideOnEmpty && !c.fzfSelect.HasSuggestions() {
+		return
+	}
+
+	lines := c.inputBox.Lines()
+	switch src := c.fzfSelect.Source.(type) {
+	case *fuzzyselect.UserMentionSource:
+		if !src.WithAtSymbol {
+			c.fzfSelect.Show()
+		} else if x := ctx.Start.X - 1; x >= 0 && len(lines) > ctx.Start.Y && len(lines[ctx.Start.Y]) > x &&
+			lines[ctx.Start.Y][x] == '@' {
+			c.fzfSelect.Show()
+		}
+	default:
+		c.fzfSelect.Show()
+	}
+}
+
 func (c *Controller) restorePrompt() {
 	c.inputBox.SetPrompt(c.prompt)
 	c.showConfirmCancel = false
@@ -334,21 +364,6 @@ func (c *Controller) resetAutocompleteState() {
 	c.fzfSelect.Reset()
 	c.fzfSelect.Hide()
 }
-
-// func (c Controller) showSuggestionsFromCurrentContext() {
-// 	if !c.usesAutocomplete() {
-// 		return
-// 	}
-//
-// 	currentContext := c.inputBox.CurrentAutocompleteContext()
-// 	if c.hideOnEmpty && currentContext == (fuzzyselect.Context{}) {
-// 		c.fzfSelect.Hide()
-// 		return
-// 	}
-// 	exclude := c.inputBox.AutocompleteItemsToExclude()
-// 	log.Debug("showing suggestions", "mode", c.mode, "ctx", currentContext)
-// 	c.fzfSelect.Show(c.inputBox.Value(), currentContext, exclude)
-// }
 
 func (c Controller) usesAutocomplete() bool {
 	return c.mode != ModeNone

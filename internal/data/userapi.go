@@ -40,6 +40,15 @@ func FetchRepoUsers(owner, repoName string) ([]User, error) {
 	// Check cache first
 	repo := owner + "/" + repoName
 	if cachedUsers, ok := CachedRepoUsers(repo); ok {
+		log.Debug(
+			"Using cached repo users",
+			"owner",
+			owner,
+			"repoName",
+			repoName,
+			"len(cachedUsers)",
+			len(cachedUsers),
+		)
 		return cachedUsers, nil
 	}
 
@@ -80,7 +89,7 @@ func FetchRepoUsers(owner, repoName string) ([]User, error) {
 
 	repoUserCache[repo] = users
 	log.Debug(
-		"Successfuly fetched repo users",
+		"Successfully fetched repo users",
 		"owner",
 		owner,
 		"repoName",

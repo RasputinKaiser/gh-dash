@@ -9,9 +9,9 @@ import (
 
 // UserMentionSource implements the Source interface.
 type UserMentionSource struct {
-	WithoutAtSymbol bool
-	Users           []data.User
-	Err             error
+	WithAtSymbol bool
+	Users        []data.User
+	Err          error
 }
 
 func (src *UserMentionSource) ExtractContext(input string, cursorPos tea.Position) Context {
@@ -44,8 +44,12 @@ func (src *UserMentionSource) ExtractContext(input string, cursorPos tea.Positio
 		}
 		userStart = i
 	}
+	if src.WithAtSymbol {
+		userStart = userStart + 1
+	}
 
-	if userStart >= len(runes) || (!src.WithoutAtSymbol && runes[userStart] != '@') {
+	if userStart >= len(runes)+1 ||
+		(userStart > 0 && userStart < len(runes) && src.WithAtSymbol && runes[userStart-1] != '@') {
 		return Context{}
 	}
 
@@ -60,16 +64,12 @@ func (src *UserMentionSource) ExtractContext(input string, cursorPos tea.Positio
 	return Context{
 		Start:   tea.Position{X: userStart, Y: cursorPos.Y},
 		End:     tea.Position{X: userEnd, Y: cursorPos.Y},
-		Content: string(runes[userStart+1 : userEnd]),
+		Content: string(runes[userStart:userEnd]),
 	}
 }
 
 func (src *UserMentionSource) Suggestions(input string, cursorPos tea.Position) []Suggestion {
 	suggestions := make([]Suggestion, 0)
-	suggestions = append(suggestions, Suggestion{
-		Value:  "@me",
-		Detail: "Signed-in user",
-	})
 	for _, user := range src.Users {
 		suggestions = append(suggestions, Suggestion{Value: user.Login, Detail: user.Name})
 	}
@@ -86,9 +86,6 @@ func (src *UserMentionSource) InsertSuggestion(
 	lines := lines(input)
 	runes := []rune(lines[contextStart.Y])
 	replacement := suggestion + " "
-	if !src.WithoutAtSymbol {
-		replacement = "@" + replacement
-	}
 	newLine := string(runes[:contextStart.X]) + replacement + string(runes[contextEnd.X:])
 
 	before := joinLines(lines[:contextStart.Y])
@@ -101,7 +98,24 @@ func (src *UserMentionSource) InsertSuggestion(
 }
 
 func (*UserMentionSource) ItemsToExclude(input string, cursorPos tea.Position) []string {
-	return nil
+	if strings.TrimSpace(input) == "" {
+		return nil
+	}
+
+	currentUser := ExtractWordAtCursor(input, cursorPos)
+	currentUsers := AllWords(input)
+	if currentUsers == nil {
+		return nil
+	}
+
+	excluded := make([]string, 0, len(currentUsers))
+	for _, user := range currentUsers {
+		if user != currentUser.Word {
+			excluded = append(excluded, user)
+		}
+	}
+
+	return excluded
 }
 
 func isWhitespace(r rune) bool {

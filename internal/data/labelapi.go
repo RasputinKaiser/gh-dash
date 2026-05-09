@@ -68,7 +68,7 @@ func FetchRepoLabels(repoNameWithOwner string) ([]Label, error) {
 
 	repoLabelCache[repoNameWithOwner] = filteredLabels
 	log.Debug(
-		"Successfuly fetched repo labels",
+		"Successfully fetched repo labels",
 		"repoNameWithOwner",
 		repoNameWithOwner,
 		"len",

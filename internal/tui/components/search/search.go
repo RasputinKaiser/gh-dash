@@ -81,7 +81,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 func (m Model) View(ctx *context.ProgramContext) string {
 	s := m.ctx.Styles.Search.Root
-	if cmp := m.cmpctl.ViewCompletions(); cmp != "" {
+	if cmp := m.ViewCompletions(); cmp != "" {
 		b := lipgloss.RoundedBorder()
 		b.BottomLeft = lipgloss.RoundedBorder().MiddleLeft
 		b.BottomRight = lipgloss.RoundedBorder().MiddleRight
@@ -122,15 +122,17 @@ func (m *Model) Repo() (cmpcontroller.RepoRef, bool) {
 func (m *Model) Focus() tea.Cmd {
 	repo, _ := m.Repo()
 	m.cmpctl.SetAutocompleteSource(&fuzzyselect.SearchQuerySource{})
-	return m.cmpctl.Enter(cmpcontroller.EnterOptions{
+	cmd := m.cmpctl.Enter(cmpcontroller.EnterOptions{
 		Mode:                             cmpcontroller.ModeSearch,
 		Prompt:                           "",
 		Repo:                             repo,
 		EnterFetch:                       cmpcontroller.FetchWithLoading,
 		ConfirmDiscardOnCancel:           false,
-		HideAutocompleteWhenContextEmpty: true,
+		HideAutocompleteWhenContextEmpty: false,
 		InitialValue:                     m.cmpctl.Value(),
 	})
+	m.cmpctl.ShowCompletions()
+	return cmd
 }
 
 func (m *Model) Blur() {

@@ -89,20 +89,6 @@ func (km keyMap) FullHelp() [][]key.Binding {
 // ClearFetchStatusMsg is sent to clear the fetch status after a delay
 type ClearFetchStatusMsg struct{}
 
-// FetchSuggestionsRequestedMsg requests that the current view fetch suggestions from upstream.
-//
-// When Force is true the fetch should bypass any local cache and request fresh
-// data from the gh CLI.
-type FetchSuggestionsRequestedMsg struct {
-	Force bool
-}
-
-// NewFetchSuggestionsRequestedCmd returns a tea.Cmd that emits a
-// FetchSuggestionsRequestedMsg with the given force flag.
-func NewFetchSuggestionsRequestedCmd(force bool) tea.Cmd {
-	return func() tea.Msg { return FetchSuggestionsRequestedMsg{Force: force} }
-}
-
 type Model struct {
 	ctx        *context.ProgramContext
 	styles     context.SelectStyles
@@ -144,6 +130,10 @@ func NewModel(ctx *context.ProgramContext, src Source) Model {
 }
 
 func (m *Model) Filter(input string, cmpCtx Context, excludeItems []string) {
+	if m.Source == nil {
+		return
+	}
+
 	excludeMap := make(map[string]bool)
 	for _, item := range excludeItems {
 		excludeMap[strings.ToLower(strings.TrimSpace(item))] = true
@@ -189,7 +179,10 @@ func (m *Model) Filter(input string, cmpCtx Context, excludeItems []string) {
 
 func (m *Model) Show() {
 	m.selected = 0
-	m.UpdateVisible()
+	m.visible = true
+	if !m.hiddenByUser {
+		m.visible = true
+	}
 }
 
 func (m *Model) Selected() string {
@@ -338,12 +331,9 @@ func (m *Model) View() string {
 	switch m.fetchState {
 	case FetchStateLoading:
 		statusView = m.spinner.View() + m.ctx.Styles.Common.FaintTextStyle.Render(
-			"Fetching suggestions"+constants.Ellipsis,
+			"fetching suggestions"+constants.Ellipsis,
 		)
 	case FetchStateSuccess:
-		statusView = m.ctx.Styles.Common.SuccessGlyph + m.ctx.Styles.Common.FaintTextStyle.Render(
-			" suggestions loaded",
-		)
 	case FetchStateError:
 		errMsg := m.ctx.Styles.Common.FailureGlyph + m.ctx.Styles.Common.FaintTextStyle.Render(
 			" failed to fetch suggestions",
@@ -365,7 +355,6 @@ func (m *Model) View() string {
 	}
 	parts = append(parts, helpStyle.Render(m.help.View(keyMap{})))
 
-	log.Debug("whyyy", "bg", m.styles.PopupStyle.GetBackground())
 	return m.styles.PopupStyle.Render(
 		lipgloss.JoinVertical(
 			lipgloss.Left,
@@ -388,7 +377,7 @@ func (m *Model) SetFetchLoading() tea.Cmd {
 
 	m.selected = 0
 
-	m.UpdateVisible()
+	m.ShowIfHasContent()
 
 	return m.spinner.Tick
 }
@@ -412,10 +401,10 @@ func (m *Model) clearFetchStatus() tea.Cmd {
 	})
 }
 
-func (m *Model) UpdateVisible() {
+func (m *Model) ShowIfHasContent() {
 	if m.hiddenByUser {
 		m.visible = false
-	} else if m.fetchState == FetchStateLoading {
+	} else if len(m.filtered) > 0 {
 		m.visible = true
 	}
 }

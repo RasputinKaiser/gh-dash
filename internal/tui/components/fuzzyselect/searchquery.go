@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/dlvhdr/gh-dash/v4/internal/data"
@@ -119,7 +118,6 @@ func (*SearchQuerySource) ItemsToExclude(input string, cursorPos tea.Position) [
 }
 
 func (src *SearchQuerySource) LoadSuggestions(ctx LoaderContext) error {
-	time.Sleep(time.Second * 5)
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		users, err := data.FetchRepoUsers(ctx.RepoOwner, ctx.RepoName)
